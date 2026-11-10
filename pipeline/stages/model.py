@@ -43,6 +43,7 @@ import structlog
 
 from pipeline.db import get_connection
 from pipeline.modelers import outputs, store
+from pipeline.modelers.aggregation import aggregation_diagnostics, lowest_weight_outside_densest
 from pipeline.modelers.checks import CheckResult, PriorPredictive, prior_predictive
 from pipeline.modelers.components import (
     ComponentResult,
@@ -199,7 +200,9 @@ def _fit_rounds(
         draws: PosteriorDraws | None = None
         if outcome.converged:
             draws = thin_draws(extract_draws(outcome.idata, design), mp.draws_kept_per_round)
-            reduction = reduce_draws(design, draws, x_diff, mp.replacement_percentile)
+            reduction = reduce_draws(
+                design, draws, x_diff, mp.replacement_percentile, mp.aggregation
+            )
             if position == representative:
                 kept = (draws, x_diff)
         summary = {"round": rnd.index, **_fit_summary(outcome, draws)}
@@ -248,7 +251,7 @@ def _fit_joint(
     draws: PosteriorDraws | None = None
     if outcome.converged:
         draws = thin_draws(extract_draws(outcome.idata, design), mp.draws_kept_per_round)
-        reduction = reduce_draws(design, draws, None, mp.replacement_percentile)
+        reduction = reduce_draws(design, draws, None, mp.replacement_percentile, mp.aggregation)
         fit = summarise_single(design, reduction, mp.rank_by)
     summary = _fit_summary(outcome, draws)
     store.complete_run(conn, run_id, summary)
@@ -302,7 +305,13 @@ def _try_fit_joint(
 
 def _estimate_rows(design: ModelDesign, fit: PooledFit) -> list[store.SkillEstimateRow]:
     """One ``general_skill_estimates`` row per credited general."""
-    per_battle = fit.war_mean / np.maximum(design.n_included_battles, 1)
+    # Unweighted on purpose: per-battle quality independent of the aggregation,
+    # so war_per_battle * n_battles is not total_war once weights are below 1.
+    # Under method none it equals the pre-aggregation value up to float
+    # summation order (~1e-15).
+    unweighted = np.zeros(design.n_generals)
+    np.add.at(unweighted, design.cmd_general, fit.entry_xwar)
+    per_battle = unweighted / np.maximum(design.n_included_battles, 1)
     return [
         store.SkillEstimateRow(
             general_id=int(design.general_ids[g]),
@@ -333,6 +342,7 @@ def _detail_rows(design: ModelDesign, fit: PooledFit) -> list[store.WarDetailRow
     y = np.empty(design.n_sides)
     y[design.side_a] = design.y_a
     y[design.side_b] = 1.0 - design.y_a
+    weight = np.ones(design.cmd_side.shape[0]) if fit.entry_weight is None else fit.entry_weight
     return [
         store.WarDetailRow(
             battle_id=int(design.battle_ids[side // 2]),
@@ -342,6 +352,7 @@ def _detail_rows(design: ModelDesign, fit: PooledFit) -> list[store.WarDetailRow
             win_prob_baseline=float(fit.e_rep[side]),
             actual_outcome=float(y[side]),
             attribution_weight=float(design.cmd_weight[e]),
+            aggregation_weight=float(weight[e]),
         )
         for e, (side, general) in enumerate(zip(design.cmd_side, design.cmd_general, strict=True))
     ]
@@ -402,6 +413,8 @@ def _per_general_columns(
         "xwar_ci95_lo": fit.war_ci_lo,
         "xwar_ci95_hi": fit.war_ci_hi,
         "p_above_next_rank": fit.p_above_next_rank,
+        # Density-weighted total; entry_realised_war_mean in _draws_arrays is the
+        # unweighted per-entry array.
         "realised_war_mean": fit.realised_mean,
         "rank": fit.rank,
     }
@@ -414,7 +427,7 @@ def _draws_arrays(design: ModelDesign, fit: PooledFit) -> dict[str, np.ndarray]:
         "war_draws": fit.war_draws.astype(np.float32),
         "general_ids": design.general_ids,
         "entry_xwar_mean": fit.entry_xwar,
-        "entry_realised_war_mean": fit.entry_realised,
+        "entry_realised_war_mean": fit.entry_realised,  # unweighted, per entry
         "cmd_side": design.cmd_side,
         "cmd_general": design.cmd_general,
         "cmd_weight": design.cmd_weight,
@@ -423,7 +436,35 @@ def _draws_arrays(design: ModelDesign, fit: PooledFit) -> dict[str, np.ndarray]:
         "e_model_mean": fit.e_model,
         "e_rep_mean": fit.e_rep,
         "x_diff_median": fit.x_diff,
+        **_within_war_arrays(fit),
     }
+
+
+def _within_war_arrays(fit: PooledFit) -> dict[str, np.ndarray]:
+    """Per-entry weights and per-(general, war) pair draws, for the report."""
+    out: dict[str, np.ndarray] = {}
+    if fit.entry_weight is not None:
+        out["entry_weight"] = fit.entry_weight
+    ww = fit.within_war
+    if ww is not None:
+        out["pair_general"] = ww.pair_general
+        out["pair_war"] = ww.pair_war
+        out["pair_draws"] = ww.draws.astype(np.float32)
+        out["pair_mean"] = ww.mean
+    return out
+
+
+def _aggregation_summary(
+    design: ModelDesign, mp: ModelParams, comp: ComponentResult, pooled: PooledFit | None
+) -> dict[str, Any] | None:
+    """Weight distribution and the generals outside the densest component with the lowest weight."""
+    if pooled is None or pooled.entry_weight is None:
+        return None
+    summary = aggregation_diagnostics(design, mp.aggregation, pooled.entry_weight)
+    summary["lowest_weight_outside_densest_component"] = lowest_weight_outside_densest(
+        design, pooled.entry_weight, comp.component_id
+    )
+    return summary
 
 
 def _rubin_summary(fit: PooledFit) -> dict[str, Any]:
@@ -505,6 +546,7 @@ def _pooled_diagnostics(
     directory: Path,
     type_counts: dict[str, int],
     design_params: DesignParams,
+    aggregation: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """The pooled ``model_runs.diagnostics`` payload."""
     circ = next((g for g in gates if g.name == "circularity_check"), None)
@@ -533,6 +575,7 @@ def _pooled_diagnostics(
         "circularity": None if circ is None else circ.details,
         "gates": {g.name: g.passed for g in gates},
         "decomposition_max_abs_diff": decomposition,
+        "war_aggregation": aggregation,
         "diagnostics_dir": str(directory),
     }
 
@@ -715,8 +758,23 @@ def _finish(
     type_counts: dict[str, int],
 ) -> None:
     """Create the pooled run row last, write rows and files, then complete it."""
+    aggregation = _aggregation_summary(design, mp, comp, pooled)
+    if aggregation is not None:
+        logger.info(
+            "model_war_aggregation",
+            **{
+                k: v
+                for k, v in aggregation.items()
+                if k != "lowest_weight_outside_densest_component"
+            },
+        )
+        logger.info(
+            "model_lowest_weight_outside_densest",
+            generals=aggregation["lowest_weight_outside_densest_component"],
+        )
     config = {
         **mp.raw,
+        "war_aggregation": mp.aggregation.as_dict(),
         "scale": mp.scale,
         "pooled_round_run_ids": [r.run_id for r in results],
         "joint_run_id": None if joint is None else joint.run_id,
@@ -764,6 +822,7 @@ def _finish(
             directory=directory,
             type_counts=type_counts,
             design_params=mp.design,
+            aggregation=aggregation,
         ),
     )
     if owns_connection:

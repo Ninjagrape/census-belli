@@ -109,6 +109,7 @@ class SideInput:
             its member sides; the model's own troop values come from the
             imputed rounds.
         commanders: Every ``battle_commanders`` row for the side.
+        war_id: ``battles.war_id``, or None when the battle has no war.
     """
 
     side_id: int
@@ -119,6 +120,7 @@ class SideInput:
     commanders: tuple[CommanderInput, ...] = ()
     battle_type: str | None = None
     log_troops: float | None = None
+    war_id: int | None = None
 
 
 @dataclass
@@ -245,6 +247,9 @@ class ModelDesign:
         side_sign: +1 for an A side, -1 for a B side.
         cmd_side: Side index per commander entry (COO).
         cmd_general: General index per commander entry.
+        cmd_method: Attribution method per commander entry (aligned with
+            ``cmd_side``), for the ``rule_single`` aggregation scale.
+        war_id: ``battles.war_id`` per battle, -1 when the battle has no war.
         cmd_weight: Weight per commander entry. Sums to one on an ordinary
             named side and to the named share of a merged camp.
         general_ids: Sorted ids of generals credited on at least one named
@@ -285,6 +290,8 @@ class ModelDesign:
     n_uncredited_battles: np.ndarray
     n_excluded_multi_side: np.ndarray
     effective_battles: np.ndarray
+    cmd_method: np.ndarray
+    war_id: np.ndarray
     counts: ModelCounts = field(default_factory=ModelCounts)
 
     @property

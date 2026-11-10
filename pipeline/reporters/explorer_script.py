@@ -66,6 +66,10 @@ EXPLORER_JS: Final[str] = r"""
       accent: css("--accent"), flag: css("--flag"), muted: css("--muted")
     };
   }
+  function primaryText(g) {
+    return g.primary_war === null || g.primary_war === undefined ? "n/a" :
+      g.primary_war_rank + " of " + g.primary_war_n + ", " + g.primary_war;
+  }
   function ci(g) { return fmt(g.skill_mean, 2) + " [" + fmt(g.skill_ci95_lo, 2) + ", " + fmt(g.skill_ci95_hi, 2) + "]"; }
 
   function warCi(g) {
@@ -95,6 +99,8 @@ EXPLORER_JS: Final[str] = r"""
       cell(tr, fmt(g.p_above_next_rank, 3), true);
       var flag = cell(tr, overlapText(g.overlaps_next_rank), false);
       if (g.overlaps_next_rank === true) { flag.className = "flag"; }
+      cell(tr, primaryText(g), false);
+      cell(tr, g.component_rank === null || g.component_rank === undefined ? "n/a" : g.component_rank + " of " + g.component_n, false);
       tr.addEventListener("click", function () { showDetail(g); });
       tr.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { showDetail(g); } });
       body.appendChild(tr);
@@ -119,12 +125,43 @@ EXPLORER_JS: Final[str] = r"""
       cell(tr, b.battle, false); cell(tr, b.year, true); cell(tr, b.polity, false);
       cell(tr, b.side_outcome, false); cell(tr, b.command_role, false);
       cell(tr, fmt(b.attribution_weight, 2), true); cell(tr, fmt(b.expected_war, 3), true);
+      cell(tr, fmt(b.aggregation_weight, 2), true); cell(tr, fmt(b.weighted_war, 3), true);
       cell(tr, fmt(b.expected_score_model, 3), true);
       cell(tr, fmt(b.expected_score_replacement, 3), true);
       cell(tr, fmt(b.actual_outcome, 1), true);
       body.appendChild(tr);
     });
     document.getElementById("detail").scrollIntoView({behavior: "smooth"});
+  }
+
+  function withinWar() {
+    var select = document.getElementById("war-select");
+    var body = document.querySelector("#war-table tbody");
+    var wars = (data.within_war && data.within_war.wars) || [];
+    document.getElementById("within-war-note").textContent =
+      "Within-war WAR sums expected WAR times the density weight over the general's battles in the war. " +
+      "Ranks are on posterior means among generals with at least " + data.min_battles +
+      " credited battles in the war; the interval is the 5th to 95th percentile of the rank across posterior draws. " +
+      "Battles with no recorded war are not ranked.";
+    wars.forEach(function (w, i) {
+      var o = document.createElement("option");
+      o.value = String(i); o.textContent = w.name + " (" + w.rows.length + ")";
+      select.appendChild(o);
+    });
+    function show() {
+      body.textContent = "";
+      var w = wars[Number(select.value)];
+      if (!w) { return; }
+      w.rows.forEach(function (r) {
+        var tr = document.createElement("tr");
+        cell(tr, r.rank, true); cell(tr, r.name, false); cell(tr, r.n_battles, true);
+        cell(tr, fmt(r.total, 2), true);
+        cell(tr, r.rank_lo === null ? "n/a" : "[" + fmt(r.rank_lo, 0) + ", " + fmt(r.rank_hi, 0) + "]", false);
+        body.appendChild(tr);
+      });
+    }
+    select.addEventListener("change", show);
+    show();
   }
 
   function warChart() {
@@ -234,6 +271,7 @@ EXPLORER_JS: Final[str] = r"""
     if (names.length > 0) { sensChart(names[0]); }
   }
 
+  withinWar();
   document.getElementById("search").addEventListener("input", function (ev) { renderTable(ev.target.value); });
   renderTable("");
   warChart();

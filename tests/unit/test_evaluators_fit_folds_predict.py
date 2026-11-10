@@ -20,6 +20,7 @@ from pipeline.evaluators.predict import (
     ranked_probability_score,
     wilson_interval,
 )
+from pipeline.modelers.aggregation import AggregationConfig
 from pipeline.modelers.config import ModelParams
 from pipeline.modelers.design import build_design
 from pipeline.modelers.fitting import FitOutcome
@@ -240,7 +241,13 @@ def test_fit_pooled_pools_when_all_rounds_converge(monkeypatch: pytest.MonkeyPat
     assert [r.index for r in result.rounds] == [0, 1]
     assert all(r.draws is not None and r.draws.n_draws == 10 for r in result.rounds)
     assert all(w is weight for w in seen)
-    other = repool(design, result.rounds, replacement_percentile=10.0, rank_by="skill_mean")
+    other = repool(
+        design,
+        result.rounds,
+        replacement_percentile=10.0,
+        rank_by="skill_mean",
+        war_aggregation=AggregationConfig(method="none"),
+    )
     assert other.war_mean.shape == result.pooled.war_mean.shape
     assert not np.allclose(other.war_mean, result.pooled.war_mean)
 
@@ -256,4 +263,10 @@ def test_fit_pooled_withholds_pool_when_a_round_fails(monkeypatch: pytest.Monkey
     assert result.worst["rounds_failed"] == [1]
     assert result.rounds[1].draws is None and result.rounds[1].reduction is None
     with pytest.raises(ValueError, match="repool"):
-        repool(design, result.rounds, replacement_percentile=40.0, rank_by="total_war")
+        repool(
+            design,
+            result.rounds,
+            replacement_percentile=40.0,
+            rank_by="total_war",
+            war_aggregation=AggregationConfig(method="none"),
+        )

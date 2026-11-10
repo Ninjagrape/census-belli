@@ -6,7 +6,43 @@ from sqlalchemy.engine import Connection
 
 from pipeline.inspector.frames import Frame, query_frame
 
-__all__ = ["pooled_runs", "run_ranking"]
+__all__ = ["pooled_runs", "run_ranking", "run_war_decomposition"]
+
+
+def run_war_decomposition(conn: Connection, run_id: int, limit: int = 200) -> Frame:
+    """Each general's stored total WAR against the weighted sum of their battle rows.
+
+    ``war_contribution`` is the unweighted entry xWAR; ``total_war`` sums it
+    times ``aggregation_weight`` (NULL on runs from before the column means 1),
+    so ``weighted_sum`` must equal ``total_war`` and ``unweighted_sum`` need not.
+
+    Args:
+        conn: An open connection.
+        run_id: The pooled run.
+        limit: Maximum rows.
+
+    Returns:
+        ``rank``, ``canonical_name``, ``total_war``, ``weighted_sum``,
+        ``unweighted_sum`` and ``mean_weight``, best rank first.
+    """
+    return query_frame(
+        conn,
+        """
+        SELECT e.rank, g.canonical_name, e.total_war,
+               SUM(d.war_contribution * COALESCE(d.aggregation_weight, 1)) AS weighted_sum,
+               SUM(d.war_contribution) AS unweighted_sum,
+               AVG(COALESCE(d.aggregation_weight, 1)) AS mean_weight
+        FROM general_skill_estimates e
+        JOIN generals g ON g.general_id = e.general_id
+        LEFT JOIN battle_war_details d
+               ON d.run_id = e.run_id AND d.general_id = e.general_id
+        WHERE e.run_id = :run_id
+        GROUP BY e.rank, g.canonical_name, e.total_war
+        ORDER BY e.rank NULLS LAST, g.canonical_name
+        LIMIT :limit
+        """,
+        {"run_id": int(run_id), "limit": int(limit)},
+    )
 
 
 def pooled_runs(conn: Connection) -> Frame:

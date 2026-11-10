@@ -5,10 +5,11 @@ rounds, so each round is thinned to ``keep`` evenly spaced draws, WAR is
 computed once on those, and only the per-general and per-entry reductions
 survive (design section 7, R3, R6). Pooling then uses :mod:`pipeline.modelers.pool`.
 
-The decomposition the report gate checks, ``total_war == sum(war_contribution)``,
-holds by construction here because both are means over the same pooled draws of
-quantities that are linear in each other; :func:`assert_decomposition` verifies it
-in code before anything is written.
+The decomposition the report gate checks,
+``total_war == sum(war_contribution * aggregation_weight)``, holds by
+construction here because both are means over the same pooled draws of
+quantities that are linear in each other (the weights are fixed constants);
+:func:`assert_decomposition` verifies it in code before anything is written.
 """
 
 from __future__ import annotations
@@ -18,6 +19,12 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from pipeline.modelers.aggregation import (
+    AggregationConfig,
+    entry_weights,
+    general_war_pairs,
+)
+from pipeline.modelers.components import components
 from pipeline.modelers.model import PosteriorDraws
 from pipeline.modelers.pool import mixture, rank_descending, rubin, widen_interval
 from pipeline.modelers.records import ModelDesign
@@ -27,10 +34,12 @@ __all__ = [
     "DECOMPOSITION_TOLERANCE",
     "PooledFit",
     "RoundReduction",
+    "WithinWar",
     "adjacent_order_probability",
     "assert_decomposition",
     "pool_reductions",
     "reduce_draws",
+    "resolve_weights",
     "summarise_single",
     "thin_draws",
 ]
@@ -59,6 +68,9 @@ class RoundReduction:
         term_draws: Thinned draws of the optional terms, by name
             (``beta_def``, ``mu_unknown``, ``beta_water_air``,
             ``delta_water_air``); a term the fit lacks is absent.
+        entry_weight: Aggregation weight per commander entry ``(E,)``.
+        pair_totals: Weighted xWAR per (general, war) pair per draw ``(K, P)``,
+            pairs as in :func:`pipeline.modelers.aggregation.general_war_pairs`.
     """
 
     skills_c: np.ndarray
@@ -72,6 +84,28 @@ class RoundReduction:
     x_diff: np.ndarray
     total_realised: np.ndarray
     term_draws: dict[str, np.ndarray] = field(default_factory=dict)
+    entry_weight: np.ndarray | None = None
+    pair_totals: np.ndarray | None = None
+
+
+@dataclass(frozen=True)
+class WithinWar:
+    """Weighted totals per (general, war) pair.
+
+    Ranks are not stored: the report ranks the ``min_battles`` subset itself
+    from these draws.
+
+    Attributes:
+        pair_general: General index per pair ``(P,)``.
+        pair_war: War id per pair; ``NO_WAR`` (-1) for battles with no war.
+        mean: Pooled mean weighted total per pair.
+        draws: Pooled draws ``(N, P)``.
+    """
+
+    pair_general: np.ndarray
+    pair_war: np.ndarray
+    mean: np.ndarray
+    draws: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -118,6 +152,8 @@ class PooledFit:
     # Rubin-pooled summaries of the optional terms: name -> mean, sd_sqrt_T,
     # fmi, plus corr_beta_def_mu_unknown over the pooled draws.
     term_summaries: dict[str, dict[str, float]] = field(default_factory=dict)
+    entry_weight: np.ndarray | None = None
+    within_war: WithinWar | None = None
 
 
 def thin_draws(draws: PosteriorDraws, keep: int) -> PosteriorDraws:
@@ -154,6 +190,9 @@ def reduce_draws(
     draws: PosteriorDraws,
     x_diff: np.ndarray | None,
     replacement_percentile: float,
+    aggregation: AggregationConfig,
+    *,
+    entry_weight: np.ndarray | None = None,
 ) -> RoundReduction:
     """Compute WAR on already-thinned draws and keep only the reductions.
 
@@ -163,6 +202,10 @@ def reduce_draws(
         x_diff: The round's fixed ``x_A - x_B``, or None for the joint fit
             (whose draws carry their own).
         replacement_percentile: Replacement-level percentile.
+        aggregation: How entries are weighted into totals; the weights are
+            measured from ``design``.
+        entry_weight: Per-entry weights to use instead (a refit variant passes
+            the baseline's, keyed by battle).
 
     Returns:
         The reductions.
@@ -173,6 +216,7 @@ def reduce_draws(
     effective = draws.x_diff if x_diff is None else x_diff
     if effective is None:
         raise ValueError("a joint-latent fit's draws must carry x_diff")
+    weights = resolve_weights(design, aggregation, entry_weight)
     war = compute_war(
         design,
         draws.skills,
@@ -183,6 +227,7 @@ def reduce_draws(
         draws.c1,
         draws.c2,
         replacement_percentile,
+        weights,
     )
     mean_x = effective if effective.ndim == 1 else effective.mean(axis=0)
     term_draws: dict[str, np.ndarray] = {}
@@ -205,7 +250,36 @@ def reduce_draws(
         x_diff=np.asarray(mean_x, dtype=float),
         total_realised=war.total_realised.mean(axis=0),
         term_draws=term_draws,
+        entry_weight=weights,
+        pair_totals=_pair_totals(design, war.xwar_entry, weights),
     )
+
+
+def resolve_weights(
+    design: ModelDesign, aggregation: AggregationConfig, entry_weight: np.ndarray | None
+) -> np.ndarray:
+    """The per-entry aggregation weights: the override, else measured from the design.
+
+    Args:
+        design: The design.
+        aggregation: The aggregation config.
+        entry_weight: An explicit override, or None.
+
+    Returns:
+        ``(n_entries,)`` weights.
+    """
+    if entry_weight is not None:
+        return entry_weight
+    comp = components(design).component_id if aggregation.scope == "component" else None
+    return entry_weights(design, aggregation, component_id=comp)
+
+
+def _pair_totals(design: ModelDesign, xwar_entry: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """Weighted xWAR per (general, war) pair per draw, ``(K, P)``."""
+    pair_general, _, entry_pair = general_war_pairs(design)
+    out = np.zeros((pair_general.shape[0], xwar_entry.shape[0]))
+    np.add.at(out, entry_pair, (xwar_entry * weights[None, :]).T)
+    return np.asarray(out.T)
 
 
 def _term_summaries(reductions: Sequence[RoundReduction]) -> dict[str, dict[str, float]]:
@@ -320,7 +394,25 @@ def pool_reductions(
         score=score,
         rank=rank,
         term_summaries=_term_summaries(reductions),
+        entry_weight=reductions[0].entry_weight,
+        within_war=_pooled_within_war(design, reductions),
     )
+
+
+def _within_war(design: ModelDesign, mean: np.ndarray, draws: np.ndarray) -> WithinWar:
+    """The per-pair means and draws with their general and war labels."""
+    pair_general, pair_war, _ = general_war_pairs(design)
+    return WithinWar(pair_general, pair_war, mean, draws)
+
+
+def _pooled_within_war(
+    design: ModelDesign, reductions: Sequence[RoundReduction]
+) -> WithinWar | None:
+    """Pool the per-pair weighted totals with the mixture; None if any round lacks them."""
+    by_round = [r.pair_totals for r in reductions if r.pair_totals is not None]
+    if not by_round or len(by_round) != len(reductions):
+        return None
+    return _within_war(design, rubin(by_round).mean, mixture(by_round))
 
 
 def summarise_single(design: ModelDesign, reduction: RoundReduction, rank_by: str) -> PooledFit:
@@ -375,11 +467,17 @@ def summarise_single(design: ModelDesign, reduction: RoundReduction, rank_by: st
         score=score,
         rank=rank,
         term_summaries=_term_summaries([reduction]),
+        entry_weight=reduction.entry_weight,
+        within_war=(
+            None
+            if reduction.pair_totals is None
+            else _within_war(design, reduction.pair_totals.mean(axis=0), reduction.pair_totals)
+        ),
     )
 
 
 def assert_decomposition(design: ModelDesign, fit: PooledFit) -> float:
-    """Check that each general's total WAR equals the sum of their entries.
+    """Check that each general's total WAR equals the weighted sum of their entries.
 
     Args:
         design: The design.
@@ -394,11 +492,12 @@ def assert_decomposition(design: ModelDesign, fit: PooledFit) -> float:
             written rows.
     """
     sums = np.zeros(design.n_generals)
-    np.add.at(sums, design.cmd_general, fit.entry_xwar)
+    weight = 1.0 if fit.entry_weight is None else fit.entry_weight
+    np.add.at(sums, design.cmd_general, fit.entry_xwar * weight)
     worst = float(np.max(np.abs(sums - fit.war_mean))) if sums.size else 0.0
     if worst > DECOMPOSITION_TOLERANCE:
         raise RuntimeError(
-            f"total_war differs from the sum of war_contribution by {worst:.3g}: "
+            f"total_war differs from the weighted sum of war_contribution by {worst:.3g}: "
             "the per-entry and per-general means are not over the same draws"
         )
     return worst

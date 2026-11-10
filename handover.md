@@ -11,9 +11,18 @@ would otherwise get it wrong. Session narratives go in
 Code comments cite "handover §9.3" (a file in `docs/handover/`) and
 "handover-log §16" (a file in `docs/handover-log/`).
 
-Last updated: 2026-11-10 second half (density-weighting design reviewed, §43; data-fix drafts; DB access fix pending; see §000 "2026-11-10 second half").
+Last updated: 2026-11-11 (density weighting merged, overrides ov-0620..0632/0700..0704 added; see §000 "2026-11-11").
 
 ## 000. 2026-10-29/30: corpus3 seed, overrides ov-0101..0104, crawl
+
+- **2026-11-11 (resume here; handover-log §43 sections 9-10).**
+  - main cbb0a60, not pushed. DB access works (`DATABASE_URL` in Windows User env; agents swap DB name to `general_war_corpus3`).
+  - Density measured on run 52: non-ACW p75 = 30.0 under `/(2w+1)`; user set `density_ref` 30.
+  - User signed off and committed (35478b9): retypes ov-0620..0632 (Petersburg, Knoxville, Wilmington + 10 operation rows; Berlin, Gazala, Bulge, Kursk kept), ov-0700..0704 (Chester/Swift = `commander_link: none` on Beauregard). Overrides load 499. The review's "55 nested pairs" were not reproduced (6 by P361/partof); recall is low.
+  - User decided: no lone-branch offset for cavalry-only sides (infantry keeps it); rule_single W < 1 goes to a design brief for BMR before any prompt/batch.
+  - Density weighting implemented and merged (7f2f59a): BMR GO with changes, all fixed; unit 2812, ruff, mypy 170. Integration tests written, **not run**.
+  - **Next, in order:** (1) Merge wars 27/28 (duplicate "Arab-Byzantine wars") as an override/data fix. (2) Sonnet implements the cavalry-only no-offset reconcile change, BMR gate. (3) Opus writes the rule_single W < 1 design brief, BMR reviews; then classify prompt + LLM batch (ask usage %). (4) Integration suite on a scratch DB (one at a time), incl. the new density tests. (5) Refit 8 with `GENERAL_WAR_DATA_ROOT=data/corpus3`, then both reviewers.
+  - Cleanup: worktree `.claude/worktrees/agent-a3a0cbeee0f51c729` merged, remove when convenient.
 
 - **2026-11-10 second half (resume here; handover-log §43).**
   - **DB access first:** `DATABASE_URL` is now in the Windows User env, but Postgres rejected its password; the user re-sets it with the working one. Agents read it via `os.environ` then `winreg` HKCU\Environment and swap the DB name to `general_war_corpus3`; they must not read `.claude/settings.local.json` (the classifier blocks it).

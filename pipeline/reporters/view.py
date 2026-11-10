@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pipeline.reporters.config import ReportParams
@@ -23,10 +23,12 @@ from pipeline.reporters.records import (
     GeneralEstimate,
     ModelGate,
     PooledDraws,
+    PooledPairDraws,
     RubinInfo,
 )
 from pipeline.reporters.status import provisional_reasons
 from pipeline.reporters.tables import RankedGeneral, split_generals, top_headline, z_for_level
+from pipeline.reporters.within_war import WithinWarTables, build_within_war, component_ranks
 
 __all__ = ["ReportView", "build_view"]
 
@@ -53,6 +55,9 @@ class ReportView:
             ``disclosures``; kept apart so the stage can re-derive and check them.
         coverage: The coverage numbers, with component sizes added; the figures
             are drawn from the same object as the sentences.
+        within_war: Within-war totals and ranks (primary war per general).
+        component_rank: ``general_id -> (rank, n)`` of the density-weighted
+            total among headline generals of the same comparison component.
     """
 
     model_run_id: int
@@ -69,6 +74,8 @@ class ReportView:
     evaluation_reason: str
     coverage_disclosures: tuple[str, ...] = ()
     coverage: CoverageStats | None = None
+    within_war: WithinWarTables | None = None
+    component_rank: Mapping[int, tuple[int, int]] = field(default_factory=dict)
 
     @property
     def top(self) -> tuple[RankedGeneral, ...]:
@@ -99,6 +106,7 @@ def build_view(
     evaluation_severities: Mapping[str, str] | None = None,
     pooled_draws: PooledDraws | None = None,
     coverage: CoverageStats | None = None,
+    pair_draws: PooledPairDraws | None = None,
 ) -> ReportView:
     """Combine the loaded inputs into one view, applying the split and the flags.
 
@@ -117,6 +125,8 @@ def build_view(
             over the headline ordering; None keeps the stored column.
         coverage: Data-coverage numbers queried from the database; None adds
             no coverage sentences.
+        pair_draws: Pooled (general, war) draws for within-war rank intervals;
+            None leaves the intervals out.
 
     Returns:
         The view.
@@ -163,6 +173,16 @@ def build_view(
         ),
         coverage_text,
     )
+    within_war = build_within_war(
+        battles,
+        {e.general_id: e.name for e in estimates},
+        min_battles=params.min_battles,
+        pair_draws=pair_draws,
+    )
+    comp_rank = component_ranks(
+        {g.estimate.general_id: g.estimate.total_war for g in headline},
+        {g.estimate.general_id: g.rubin.component_id for g in headline},
+    )
     return ReportView(
         model_run_id=run_id,
         params=params,
@@ -178,4 +198,6 @@ def build_view(
         evaluation_reason=evaluation_reason,
         coverage_disclosures=coverage_text,
         coverage=full_coverage,
+        within_war=within_war,
+        component_rank=comp_rank,
     )

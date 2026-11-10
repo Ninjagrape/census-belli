@@ -10,10 +10,19 @@ from typing import Final
 from pipeline.reporters.records import EvaluationInfo
 from pipeline.reporters.tables import RankedGeneral
 from pipeline.reporters.view import ReportView
+from pipeline.reporters.within_war import WithinWarRow
 
 __all__ = ["render_markdown"]
 
 UNDER_LIST_LIMIT: Final[int] = 200
+WITHIN_WAR_TABLES: Final[int] = 10
+WITHIN_WAR_ROWS: Final[int] = 10
+WEIGHTED_NOTE: Final[str] = (
+    "Expected WAR is the density-weighted total: each battle's expected WAR is multiplied by "
+    "a weight that falls as the number of included battles around its year rises, so a "
+    "crowded period does not turn volume into rank. WAR per battle (in rankings.csv) is the "
+    "unweighted mean, so it times credited battles is not the total."
+)
 NA: Final[str] = "n/a"
 NL: Final[str] = chr(10)
 CREDITED_NOTE: Final[str] = (
@@ -25,10 +34,10 @@ _MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+!|~])")
 _PAGE = Template(
     """# General WAR rankings, model run ${run_id}
 ${banner}
-Generals are ranked by expected total WAR (wins above replacement), in the order the model \
-stage stored. This report reads those numbers and recomputes none of them; only the rank \
-overlap flag is derived here, from the stored WAR intervals. Skill and WAR intervals are the \
-stored ${level} credible intervals; the WAR sd is Rubin-pooled.
+Generals are ranked by density-weighted expected total WAR (wins above replacement), in the \
+order the model stage stored. This report reads those numbers and recomputes none of them; \
+only the rank overlap flag is derived here, from the stored WAR intervals. Skill and WAR \
+intervals are the stored ${level} credible intervals; the WAR sd is Rubin-pooled.
 
 ## Headline ranking
 
@@ -37,6 +46,10 @@ ${headline_intro}
 ${headline_table}
 
 ${headline_note}
+
+## Within-war ranks
+
+${within_war}
 
 ## Generals without a rank
 
@@ -103,13 +116,13 @@ def _overlap_cell(value: bool | None) -> str:
     return NA if value is None else ("yes" if value else "no")
 
 
-def _headline_table(top: Sequence[RankedGeneral], show_overlap: bool) -> str:
+def _headline_table(view: ReportView, top: Sequence[RankedGeneral], show_overlap: bool) -> str:
     head = (
         "| Rank | General | Stored rank (all generals) | Credited battles | Effective battles "
         "| Expected WAR | WAR sd | WAR (95% interval) "
-        "| P(above next ranked) | Skill (95% CI) |"
+        "| P(above next ranked) | Skill (95% CI) | Rank in primary war | Rank in component |"
     )
-    rule = "|---:|---|---:|---:|---:|---:|---:|---|---:|---|"
+    rule = "|---:|---|---:|---:|---:|---:|---:|---|---:|---|---|---|"
     if show_overlap:
         head, rule = head + " Overlaps next listed general |", rule + "---|"
     lines = [head, rule]
@@ -126,11 +139,65 @@ def _headline_table(top: Sequence[RankedGeneral], show_overlap: bool) -> str:
             _war_interval(g),
             _num(g.p_above_next, 3),
             f"{e.skill_mean:.2f} {_ci(e.skill_ci_lo, e.skill_ci_hi)}",
+            _primary_cell(view, e.general_id),
+            _component_cell(view, e.general_id),
         ]
         if show_overlap:
             cells.append(_overlap_cell(g.overlaps_next))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
+
+
+def _primary_cell(view: ReportView, general_id: int) -> str:
+    primary = None if view.within_war is None else view.within_war.primary.get(general_id)
+    return NA if primary is None else _esc(primary.label)
+
+
+def _component_cell(view: ReportView, general_id: int) -> str:
+    rank = view.component_rank.get(general_id)
+    return NA if rank is None else f"{rank[0]} of {rank[1]}"
+
+
+def _rank_interval(r: WithinWarRow) -> str:
+    if r.rank_lo is None or r.rank_hi is None:
+        return NA
+    return f"[{r.rank_lo:.0f}, {r.rank_hi:.0f}]"
+
+
+def _within_war_section(view: ReportView) -> str:
+    """The largest wars' leading rows, with the rank interval and what it means."""
+    tables = view.within_war
+    if tables is None or not tables.wars:
+        return "No within-war ranks are available for this run."
+    p = view.params
+    intro = (
+        "A general's within-war WAR is the sum of expected WAR times the density weight over "
+        "their battles in that war; the rank is among generals with at least "
+        f"{p.min_battles} credited battles in it (1 is best), on posterior means. The interval "
+        "is the 5th to 95th percentile of the general's rank within the war across the pooled "
+        "posterior draws. Within one war the weight is nearly constant, so this is still close "
+        "to a volume rank. Battles with no recorded war are not ranked."
+    )
+    largest = sorted(tables.wars.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:WITHIN_WAR_TABLES]
+    blocks = [intro]
+    for _, rows in largest:
+        lines = [
+            f"### {_esc(rows[0].war_name)} ({len(rows)} ranked)",
+            "",
+            "| Rank | General | Credited battles | Within-war WAR | Rank interval (5th-95th) |",
+            "|---:|---|---:|---:|---|",
+        ]
+        lines += [
+            f"| {r.rank} | {_esc(r.name)} | {r.n_battles} | {_num(r.total)} | {_rank_interval(r)} |"
+            for r in rows[:WITHIN_WAR_ROWS]
+        ]
+        blocks.append("\n".join(lines))
+    if len(tables.wars) > WITHIN_WAR_TABLES:
+        blocks.append(
+            f"The {WITHIN_WAR_TABLES} largest of {len(tables.wars)} wars are listed; "
+            "rankings.json and the explorer hold all of them."
+        )
+    return (NL * 2).join(blocks)
 
 
 def _under_table(under: Sequence[RankedGeneral]) -> str:
@@ -250,8 +317,9 @@ def render_markdown(
         banner=_banner(view),
         level=f"{p.ci_level:.0%}",
         headline_intro=intro,
-        headline_table=_headline_table(top, p.show_rank_overlap),
-        headline_note=CREDITED_NOTE,
+        headline_table=_headline_table(view, top, p.show_rank_overlap),
+        headline_note=f"{WEIGHTED_NOTE}{NL * 2}{CREDITED_NOTE}",
+        within_war=_within_war_section(view),
         under_intro=under_intro,
         under_table=_under_table(view.under_determined),
         evaluation=_evaluation_section(view),

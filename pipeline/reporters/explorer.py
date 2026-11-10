@@ -28,7 +28,8 @@ _PAGE = Template(
 <header>
 <h1>General WAR explorer</h1>
 <p class="meta">Model run ${run_id}. Expected WAR is wins above replacement under the fitted \
-model. Expected score is P(win) plus half of P(indecisive), not P(win).</p>
+model, density-weighted by how crowded each battle's period is. Expected score is P(win) plus \
+half of P(indecisive), not P(win).</p>
 ${banner}
 </header>
 <main>
@@ -45,7 +46,8 @@ ${cap_note}
 <th>Rank</th><th>Stored position (all generals)</th><th>General</th>
 <th>Credited battles</th><th>Expected WAR</th><th>WAR sd</th>
 <th>WAR (95% interval)</th><th>Skill (95% CI)</th><th>P(above next ranked)</th>
-<th>Overlaps next listed general</th></tr></thead>
+<th>Overlaps next listed general</th><th>Rank in primary war</th>
+<th>Rank in component</th></tr></thead>
 <tbody></tbody></table></div>
 <p id="no-match" hidden>No general matches.</p>
 </section>
@@ -54,8 +56,17 @@ ${cap_note}
 <p id="detail-summary"></p>
 <div class="scroll"><table id="battle-table"><thead><tr>
 <th>Battle</th><th>Year</th><th>Side</th><th>Outcome</th><th>Role</th><th>Weight</th>
-<th>Expected WAR</th><th>Expected score (model)</th><th>Expected score (replacement)</th>
+<th>Expected WAR (entry)</th><th>Density weight</th><th>Weighted contribution</th>
+<th>Expected score (model)</th><th>Expected score (replacement)</th>
 <th>Actual outcome</th></tr></thead><tbody></tbody></table></div>
+</section>
+<section id="within-war">
+<h2>Within-war ranks</h2>
+<p class="meta" id="within-war-note"></p>
+<label for="war-select">War <select id="war-select"></select></label>
+<div class="scroll"><table id="war-table"><thead><tr>
+<th>Rank</th><th>General</th><th>Credited battles</th><th>Within-war WAR</th>
+<th>Rank interval (5th-95th)</th></tr></thead><tbody></tbody></table></div>
 </section>
 <section id="uncertainty">
 <h2>Where the order is fragile</h2>

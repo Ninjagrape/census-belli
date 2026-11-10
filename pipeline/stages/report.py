@@ -76,6 +76,7 @@ def _build(conn: Connection, params: ReportParams, run_id: int) -> ReportView:
         evaluation_severities=load.load_evaluate_severities(Path(params.evaluate_spec_path)),
         pooled_draws=load.load_pooled_draws(diagnostics_root, run_id, rank_by),
         coverage=load_coverage(conn, run_id, min_battles=params.min_battles),
+        pair_draws=load.load_pooled_pair_draws(diagnostics_root, run_id),
     )
 
 

@@ -21,12 +21,15 @@ import numpy as np
 
 from pipeline.imputers.likelihood import NeutralDraws
 from pipeline.imputers.priors import era_of_year
+from pipeline.modelers.aggregation import AggregationConfig
 from pipeline.modelers.load import ImputedRound
 from pipeline.modelers.priors import ModelPriors
 from pipeline.modelers.records import CommanderInput, ModelDesign, SideInput
 
 __all__ = [
+    "AGGREGATION_KEYS",
     "NotEvaluableError",
+    "aggregation_override",
     "VariantKind",
     "VariantSpec",
     "apply_battle_filter",
@@ -54,6 +57,11 @@ VariantKind = Literal[
 ]
 
 EQUAL_METHOD: Final[str] = "variant_equal"
+# Option keys of the war-aggregation post-hoc variants: overrides of the
+# model config's ``war_aggregation`` block.
+AGGREGATION_KEYS: Final[frozenset[str]] = frozenset(
+    {"method", "density_ref", "power", "window_years", "scope", "rule_single_scale"}
+)
 _DEFAULT_FLAT_PRIORS: Final[Mapping[str, float]] = {"skill_prior_sd": 5.0, "beta_force_sd": 2.0}
 
 # name -> (kind, allowed option keys, defaults)
@@ -79,6 +87,13 @@ _KNOWN: Final[Mapping[str, tuple[str, frozenset[str], Mapping[str, Any]]]] = {
         {"replacement_percentile": 50},
     ),
     "realised_war": ("post_hoc", frozenset({"rank_by"}), {"rank_by": "realised"}),
+    "war_unweighted": ("post_hoc", AGGREGATION_KEYS, {"method": "none"}),
+    "war_dref_low": ("post_hoc", AGGREGATION_KEYS, {"density_ref": 20.0}),
+    "war_dref_high": ("post_hoc", AGGREGATION_KEYS, {"density_ref": 40.0}),
+    "war_power_low": ("post_hoc", AGGREGATION_KEYS, {"power": 0.25}),
+    "war_power_high": ("post_hoc", AGGREGATION_KEYS, {"power": 1.0}),
+    "rule_single_half": ("post_hoc", AGGREGATION_KEYS, {"rule_single_scale": 0.5}),
+    "war_density_component": ("post_hoc", AGGREGATION_KEYS, {"scope": "component"}),
     "g_unlabelled_plus_1sd": ("regime_shift", frozenset({"n_sd"}), {"n_sd": 1.0}),
     "g_unlabelled_minus_1sd": ("regime_shift", frozenset({"n_sd"}), {"n_sd": -1.0}),
 }
@@ -132,6 +147,24 @@ def _check_values(name: str, options: Mapping[str, Any]) -> None:
         raise ValueError(f"variant {name!r}: n_sd must be non-zero")
     if "rank_by" in options and options["rank_by"] != "realised":
         raise ValueError(f"variant {name!r}: rank_by must be 'realised'")
+    override = aggregation_override(options)
+    if override:
+        try:
+            AggregationConfig.from_mapping(override)
+        except ValueError as exc:
+            raise ValueError(f"variant {name!r}: {exc}") from exc
+
+
+def aggregation_override(options: Mapping[str, Any]) -> dict[str, Any]:
+    """The ``war_aggregation`` keys a variant's options set.
+
+    Args:
+        options: A variant's validated options.
+
+    Returns:
+        The subset of ``options`` that overrides the model's aggregation config.
+    """
+    return {k: v for k, v in options.items() if k in AGGREGATION_KEYS}
 
 
 def _validate_priors(name: str, options: dict[str, Any]) -> dict[str, Any]:

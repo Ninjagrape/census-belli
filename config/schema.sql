@@ -610,6 +610,7 @@ CREATE TABLE battle_war_details (
     win_prob_baseline   DOUBLE PRECISION,   -- expected score with a replacement-level general in this slot
     actual_outcome      DOUBLE PRECISION,   -- 1, 0.5 (draw), 0
     attribution_weight  DOUBLE PRECISION,   -- how much of this side's outcome is attributed to this general
+    aggregation_weight  DOUBLE PRECISION,   -- density weight on war_contribution in total_war; NULL on older runs means 1
 
     UNIQUE (run_id, battle_id, general_id)
 );

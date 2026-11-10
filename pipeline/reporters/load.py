@@ -23,6 +23,7 @@ from pipeline.reporters.records import (
     GeneralEstimate,
     ModelGate,
     PooledDraws,
+    PooledPairDraws,
     RubinInfo,
     VariantSummary,
 )
@@ -36,6 +37,7 @@ __all__ = [
     "load_model_counts",
     "load_model_gates",
     "load_pooled_draws",
+    "load_pooled_pair_draws",
     "load_rank_by",
     "load_rubin",
     "parse_evaluation",
@@ -60,8 +62,10 @@ _DETAILS = text(
     "SELECT d.general_id, d.battle_id, b.name AS battle_name, b.year_astronomical, "
     "s.polity, CAST(s.outcome AS TEXT) AS side_outcome, "
     "CAST(bc.command_role AS TEXT) AS command_role, d.attribution_weight, "
-    "d.war_contribution, d.win_prob_model, d.win_prob_baseline, d.actual_outcome "
+    "d.war_contribution, d.win_prob_model, d.win_prob_baseline, d.actual_outcome, "
+    "d.aggregation_weight, b.war_id, w.name AS war_name "
     "FROM battle_war_details d JOIN battles b ON b.battle_id = d.battle_id "
+    "LEFT JOIN wars w ON w.war_id = b.war_id "
     "LEFT JOIN battle_commanders bc "
     "ON bc.battle_id = d.battle_id AND bc.general_id = d.general_id "
     "LEFT JOIN battle_sides s ON s.side_id = bc.side_id "
@@ -85,6 +89,12 @@ def _num(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return out if math.isfinite(out) else None
+
+
+def _weight(value: Any) -> float:
+    """An aggregation weight; NULL (a run from before the column existed) means 1."""
+    number = _num(value)
+    return 1.0 if number is None else number
 
 
 def _int(value: Any) -> int | None:
@@ -175,6 +185,9 @@ def load_battle_details(conn: Connection, run_id: int) -> dict[int, tuple[Battle
                 expected_score_model=_num(r["win_prob_model"]),
                 expected_score_replacement=_num(r["win_prob_baseline"]),
                 actual_outcome=_num(r["actual_outcome"]),
+                war_id=_int(r["war_id"]),
+                war_name=r["war_name"],
+                aggregation_weight=_weight(r["aggregation_weight"]),
             )
         )
     return {g: tuple(rows) for g, rows in grouped.items()}
@@ -296,6 +309,41 @@ def load_pooled_draws(
         draws={int(g): matrix[:, i] for i, g in enumerate(ids)},
         basis="skill" if use_skill else "war",
         skill_unavailable=want_skill and not use_skill,
+    )
+
+
+def load_pooled_pair_draws(diagnostics_root: Path, run_id: int) -> PooledPairDraws | None:
+    """The run's per-(general, war) weighted-total draws from ``pooled_draws.npz``.
+
+    Args:
+        diagnostics_root: Root of the model stage's ``run{N}`` directories.
+        run_id: The model run.
+
+    Returns:
+        The draws, or None when the file is missing, predates them or is misshapen.
+    """
+    path = diagnostics_root / f"run{run_id}" / "pooled_draws.npz"
+    if not path.is_file():
+        return None
+    try:
+        with np.load(path) as npz:
+            if "pair_draws" not in npz:
+                return None
+            ids = np.asarray(npz["general_ids"])
+            pair_general = np.asarray(npz["pair_general"])
+            pair_war = np.asarray(npz["pair_war"])
+            draws = np.asarray(npz["pair_draws"], dtype=float)
+    except (OSError, ValueError, KeyError) as exc:
+        logger.warning("report_pair_draws_unreadable", path=str(path), error=type(exc).__name__)
+        return None
+    if draws.ndim != 2 or draws.shape[1] != len(pair_general) or len(pair_war) != len(pair_general):
+        logger.warning("report_pair_draws_misshapen", path=str(path), shape=list(draws.shape))
+        return None
+    return PooledPairDraws(
+        draws={
+            (int(ids[g]), int(w)): draws[:, i]
+            for i, (g, w) in enumerate(zip(pair_general, pair_war, strict=True))
+        }
     )
 
 

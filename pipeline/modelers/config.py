@@ -15,6 +15,7 @@ from typing import Any, Final
 
 import yaml
 
+from pipeline.modelers.aggregation import AggregationConfig
 from pipeline.modelers.priors import ModelPriors
 from pipeline.modelers.records import DesignParams
 from pipeline.paths import data_path
@@ -93,6 +94,7 @@ class ModelParams:
         prior_pairs: Prior predictive pairings per draw.
         prior_seed: Prior predictive seed.
         gates: Gate thresholds.
+        aggregation: How per-entry WAR is weighted into per-general totals.
         raw: The merged mapping, recorded in ``model_runs.config``.
     """
 
@@ -116,6 +118,7 @@ class ModelParams:
     prior_pairs: int
     prior_seed: int
     gates: GateParams
+    aggregation: AggregationConfig
     raw: dict[str, Any]
 
     @classmethod
@@ -129,7 +132,8 @@ class ModelParams:
             The parameters.
 
         Raises:
-            ValueError: On an unknown ``rank_by`` or ``scale``, or fewer than
+            ValueError: On an unknown ``rank_by`` or ``scale``, an invalid
+                ``war_aggregation`` block, or fewer than
                 two kept draws per round (Rubin's within-variance needs two).
         """
         rank_by = str(merged.get("rank_by", "total_war"))
@@ -191,6 +195,7 @@ class ModelParams:
             prior_pairs=int(prior_pred.get("pairs", 500)),
             prior_seed=int(prior_pred.get("seed", 0)),
             gates=GateParams.from_mapping(dict(merged.get("gates") or {})),
+            aggregation=AggregationConfig.from_mapping(merged.get("war_aggregation")),
             raw=dict(merged),
         )
 

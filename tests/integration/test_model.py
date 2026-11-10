@@ -412,7 +412,8 @@ def test_battle_war_details_hold_expected_score_and_reconcile_with_total_war(
                 ON bwd.run_id = gse.run_id AND bwd.general_id = gse.general_id
               WHERE gse.run_id = :r
               GROUP BY gse.general_id, gse.total_war
-              HAVING ABS(gse.total_war - COALESCE(SUM(bwd.war_contribution), 0)) > 1e-6
+              HAVING ABS(gse.total_war - COALESCE(
+                SUM(bwd.war_contribution * COALESCE(bwd.aggregation_weight, 1)), 0)) > 1e-6
             ) t
             """
         ),
@@ -420,7 +421,8 @@ def test_battle_war_details_hold_expected_score_and_reconcile_with_total_war(
     ).scalar_one()
     sample = conn.execute(
         text(
-            "SELECT win_prob_model, win_prob_baseline, actual_outcome, attribution_weight "
+            "SELECT win_prob_model, win_prob_baseline, actual_outcome, attribution_weight, "
+            "aggregation_weight "
             "FROM battle_war_details WHERE run_id = :r"
         ),
         {"r": fitted["pooled_id"]},
@@ -428,10 +430,48 @@ def test_battle_war_details_hold_expected_score_and_reconcile_with_total_war(
 
     assert bad == 0
     assert len(sample) > 20
-    for model_p, baseline_p, outcome, weight in sample:
+    for model_p, baseline_p, outcome, weight, agg in sample:
+        assert agg is not None and 0.0 < agg <= 1.0
         assert 0.0 <= model_p <= 1.0 and 0.0 <= baseline_p <= 1.0
         assert outcome in (0.0, 0.5, 1.0)
         assert 0.0 < weight <= 1.0
+
+
+def test_pooled_diagnostics_record_the_war_aggregation_and_its_weights(
+    conn: Connection, fitted: dict[str, Any]
+) -> None:
+    diag = conn.execute(
+        text("SELECT diagnostics -> 'war_aggregation' FROM model_runs WHERE run_id = :r"),
+        {"r": fitted["pooled_id"]},
+    ).scalar_one()
+    config = conn.execute(
+        text("SELECT config -> 'war_aggregation' FROM model_runs WHERE run_id = :r"),
+        {"r": fitted["pooled_id"]},
+    ).scalar_one()
+
+    assert config["method"] == "density"
+    assert diag["config"] == config
+    assert diag["n_undated"] == 0
+    assert 0.0 < diag["weight_min"] <= diag["weight_median"] <= 1.0
+    assert "lowest_weight_outside_densest_component" in diag
+
+
+def test_method_none_writes_unit_aggregation_weights(
+    engine: Engine, seeded: dict[str, Any], tmp_path: Path
+) -> None:
+    spec = _spec(seeded, tmp_path, war_aggregation={"method": "none"})
+    _run_committed(engine, spec)
+
+    with engine.connect() as probe:
+        weights = probe.execute(
+            text(
+                "SELECT DISTINCT aggregation_weight FROM battle_war_details WHERE run_id = "
+                "(SELECT MAX(run_id) FROM model_runs WHERE model_type = :t)"
+            ),
+            {"t": POOLED},
+        ).fetchall()
+
+    assert [w[0] for w in weights] == [1.0]
 
 
 def test_run_directory_has_every_artefact(fitted: dict[str, Any]) -> None:

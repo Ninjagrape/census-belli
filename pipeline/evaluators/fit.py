@@ -7,13 +7,14 @@ sequence (build, sample with retry, thin, reduce) but holds results in memory.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 import structlog
 
+from pipeline.modelers.aggregation import AggregationConfig, entry_weights
 from pipeline.modelers.config import ModelParams
 from pipeline.modelers.fitting import FitOutcome, fit_with_retry
 from pipeline.modelers.model import (
@@ -85,6 +86,7 @@ def fit_pooled(
     loglik_weight: np.ndarray | None = None,
     priors: ModelPriors | None = None,
     replacement_percentile: float | None = None,
+    battle_weights: Mapping[int, float] | None = None,
 ) -> PooledResult:
     """Fit every round, then pool if all converged.
 
@@ -98,6 +100,10 @@ def fit_pooled(
             battle out of training).
         priors: Prior override; defaults to ``mp.priors``.
         replacement_percentile: Override; defaults to ``mp.replacement_percentile``.
+        battle_weights: ``battle_id -> aggregation weight`` of the baseline
+            design, for a refit variant: it is weighted like the baseline
+            (1 for a battle the baseline lacks) instead of re-measuring
+            density. None measures the weights from ``design``.
 
     Returns:
         The per-round fits and the pooled summary.
@@ -105,6 +111,11 @@ def fit_pooled(
     use_priors = mp.priors if priors is None else priors
     percentile = (
         mp.replacement_percentile if replacement_percentile is None else replacement_percentile
+    )
+    weights = (
+        None
+        if battle_weights is None
+        else entry_weights(design, mp.aggregation, battle_weights=battle_weights)
     )
     rounds: list[RoundFit] = []
     for i, x_diff in enumerate(x_diffs):
@@ -114,7 +125,9 @@ def fit_pooled(
         reduction: RoundReduction | None = None
         if outcome.converged:
             draws = thin_draws(extract_draws(outcome.idata, design), mp.draws_kept_per_round)
-            reduction = reduce_draws(design, draws, x_diff, percentile)
+            reduction = reduce_draws(
+                design, draws, x_diff, percentile, mp.aggregation, entry_weight=weights
+            )
         rounds.append(RoundFit(i, outcome, draws, reduction, x_diff))
     worst = combine_rounds(
         [r.outcome.worst for r in rounds],
@@ -138,6 +151,7 @@ def repool(
     *,
     replacement_percentile: float,
     rank_by: str,
+    war_aggregation: AggregationConfig,
 ) -> PooledFit:
     """Re-reduce kept draws under a different WAR setting, without refitting.
 
@@ -146,6 +160,7 @@ def repool(
         rounds: Fitted rounds, each with kept draws.
         replacement_percentile: Replacement-level percentile.
         rank_by: ``total_war`` or ``skill_mean``.
+        war_aggregation: The aggregation config to weight totals with.
 
     Returns:
         The pooled summaries.
@@ -156,7 +171,7 @@ def repool(
     if not rounds or any(r.draws is None for r in rounds):
         raise ValueError("repool needs at least one round and draws for every round")
     reductions = [
-        reduce_draws(design, r.draws, r.x_diff, replacement_percentile)
+        reduce_draws(design, r.draws, r.x_diff, replacement_percentile, war_aggregation)
         for r in rounds
         if r.draws is not None
     ]

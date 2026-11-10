@@ -76,6 +76,7 @@ from typing import Final
 
 import numpy as np
 
+from pipeline.modelers.aggregation import NO_WAR
 from pipeline.modelers.records import (
     DEFAULT_SPLIT,
     KIND_NAMED,
@@ -191,6 +192,7 @@ class _ResolvedSide:
     deviation: float
     unknown_share: float = 0.0  # score share that is the anonymous mu_unknown latent
     unattributed_share: float = 0.0  # ... and the mu_unattributed latent
+    methods: tuple[str, ...] = ()  # attribution method per commander, aligned
 
 
 def _classify_side(side: SideInput) -> _ResolvedSide:
@@ -206,7 +208,18 @@ def _classify_side(side: SideInput) -> _ResolvedSide:
     if len(merged) >= 2 and all(c.attribution_method == DEFAULT_SPLIT for c in side.commanders):
         return _ResolvedSide(KIND_UNATTRIBUTED, (), 0.0, unattributed_share=1.0)
     commanders = tuple((gid, w / total) for gid, w in sorted(merged.items()))
-    return _ResolvedSide(KIND_NAMED, commanders, abs(total - 1.0))
+    return _ResolvedSide(
+        KIND_NAMED, commanders, abs(total - 1.0), methods=_methods_of(side, commanders)
+    )
+
+
+def _methods_of(side: SideInput, commanders: tuple[tuple[int, float], ...]) -> tuple[str, ...]:
+    """Attribution method of each named commander (first positive-weight row)."""
+    first: dict[int, str] = {}
+    for cmd in side.commanders:
+        if math.isfinite(cmd.attribution_weight) and cmd.attribution_weight > 0.0:
+            first.setdefault(cmd.general_id, cmd.attribution_method)
+    return tuple(first[gid] for gid, _ in commanders)
 
 
 def _count_inputs(sides: Sequence[SideInput], counts: ModelCounts) -> None:
@@ -252,6 +265,7 @@ class _Row:
     year: float
     battle_type: str | None
     merged: bool
+    war_id: int = NO_WAR
 
 
 @dataclass
@@ -332,11 +346,13 @@ def _merge_camp(members: Sequence[SideInput]) -> _Camp:
         return _Camp(member_ids[0], member_ids, resolved[0], general_ids)
     shares = _camp_shares(members)
     weights: dict[int, float] = defaultdict(float)
+    method_of: dict[int, str] = {}
     unknown = unattributed = 0.0
     for res, share in zip(resolved, shares, strict=True):
         if res.kind == KIND_NAMED:
-            for gid, w in res.commanders:
+            for (gid, w), method in zip(res.commanders, res.methods, strict=True):
                 weights[gid] += share * w
+                method_of.setdefault(gid, method)
         elif res.kind == KIND_UNKNOWN:
             unknown += share
         else:
@@ -344,7 +360,14 @@ def _merge_camp(members: Sequence[SideInput]) -> _Camp:
     deviation = max(r.deviation for r in resolved)
     if weights:
         commanders = tuple(sorted(weights.items()))
-        merged = _ResolvedSide(KIND_NAMED, commanders, deviation, unknown, unattributed)
+        merged = _ResolvedSide(
+            KIND_NAMED,
+            commanders,
+            deviation,
+            unknown,
+            unattributed,
+            tuple(method_of[gid] for gid, _ in commanders),
+        )
     else:
         kind = KIND_UNATTRIBUTED if unknown == 0.0 else KIND_UNKNOWN
         merged = _ResolvedSide(kind, (), 0.0, unknown, unattributed)
@@ -410,6 +433,7 @@ def _exclusion_reason(group: list[SideInput], counts: ModelCounts) -> str | _Row
         year=float(years[0]) if years else math.nan,
         battle_type=battle_type,
         merged=merged,
+        war_id=next((s.war_id for s in group if s.war_id is not None), NO_WAR),
     )
 
 
@@ -516,6 +540,7 @@ def _assemble(
     cmd_side: list[int] = []
     cmd_general: list[int] = []
     cmd_weight: list[float] = []
+    cmd_method: list[str] = []
 
     for b, row in enumerate(rows):
         for offset in (0, 1):
@@ -526,7 +551,10 @@ def _assemble(
             unknown_share[side_index] = camp.resolved.unknown_share
             unattributed_share[side_index] = camp.resolved.unattributed_share
             side_members.append(camp.members)
-            for gid, w in camp.resolved.commanders:
+            for (gid, w), method in zip(
+                camp.resolved.commanders, camp.resolved.methods, strict=True
+            ):
+                cmd_method.append(method)
                 cmd_side.append(side_index)
                 cmd_general.append(index_of[gid])
                 cmd_weight.append(w)
@@ -582,6 +610,8 @@ def _assemble(
         n_uncredited_battles=per_general(tally.uncredited, np.int64),
         n_excluded_multi_side=per_general(tally.excluded_multi, np.int64),
         effective_battles=per_general(tally.effective, np.float64),
+        cmd_method=np.array(cmd_method, dtype=str),
+        war_id=np.array([r.war_id for r in rows], dtype=np.int64),
         counts=counts,
     )
 

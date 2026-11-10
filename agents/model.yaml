@@ -63,8 +63,15 @@ description: >
   P(indecisive). Stored WAR is expected WAR: the side's expected score at its
   fitted strength minus its expected score with the whole side replaced,
   opponent and forces unchanged, split among commanders by attribution weight.
-  total_war is its sum per general, so it is volume-weighted (rank_by
-  total_war is Arsht's choice; skill_mean is the per-battle alternative).
+  total_war is the density-weighted sum per general: each entry's xWAR is
+  multiplied by a_e = min(1, (density_ref / d_b) ** power), d_b being the
+  included battles within window_years of the battle's year over 2 *
+  window_years + 1 (config war_aggregation; method none gives the plain sum).
+  battle_war_details.war_contribution stays the unweighted entry xWAR and
+  aggregation_weight holds a_e. war_per_battle is the unweighted mean entry
+  xWAR, so war_per_battle * n_battles is not total_war. It is still
+  volume-weighted within a period (rank_by total_war is Arsht's choice;
+  skill_mean is the per-battle alternative).
   Realised WAR (outcome minus replacement) is in the diagnostics only.
   win_prob_model and win_prob_baseline hold the expected score, not P(win).
 
@@ -89,7 +96,7 @@ description: >
   of them are included, else one slope serves all (their counts are in the pooled
   diagnostics). Generals of different eras are tied together by the shared
   prior alone, and mu_unknown / mu_unattributed are a soft link between
-  components. total_war is volume-weighted. The circularity comparator is a
+  components. total_war is density-weighted but still volume-driven within a period. The circularity comparator is a
   joint fit with a latent log-troop difference per battle (measured sides give
   N(m_A - m_B, sqrt(sd_A^2 + sd_B^2)); a missing side adds 2 sigma_w^2 around
   0, sigma_w = 1 by default) and no imputation, so absolute era levels play no

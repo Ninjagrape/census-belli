@@ -24,6 +24,7 @@ def side(
     weights: tuple[float, ...] | None = None,
     battle_type: str | None = None,
     log_troops: float | None = None,
+    war_id: int | None = None,
 ) -> SideInput:
     """A side with the given generals, equal weights unless given."""
     ws = weights or tuple(1.0 / len(generals) for _ in generals)
@@ -36,6 +37,7 @@ def side(
         commanders=tuple(cmd(g, w, method) for g, w in zip(generals, ws, strict=True)),
         battle_type=battle_type,
         log_troops=log_troops,
+        war_id=war_id,
     )
 
 

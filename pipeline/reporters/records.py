@@ -15,6 +15,7 @@ __all__ = [
     "GeneralEstimate",
     "ModelGate",
     "PooledDraws",
+    "PooledPairDraws",
     "RubinInfo",
     "VariantSummary",
 ]
@@ -53,7 +54,10 @@ class BattleDetail:
     """One ``battle_war_details`` row with its battle and side context.
 
     ``expected_score_*`` are the stored ``win_prob_*`` columns, which hold
-    P(win) + 0.5 * P(indecisive), not P(win).
+    P(win) + 0.5 * P(indecisive), not P(win). ``expected_war`` is the entry's
+    unweighted xWAR; the general's total sums ``expected_war *
+    aggregation_weight`` (``weighted_war``), the weight being 1 on runs from
+    before the column existed.
     """
 
     general_id: int
@@ -68,6 +72,26 @@ class BattleDetail:
     expected_score_model: float | None
     expected_score_replacement: float | None
     actual_outcome: float | None
+    war_id: int | None = None
+    war_name: str | None = None
+    aggregation_weight: float = 1.0
+
+    @property
+    def weighted_war(self) -> float:
+        """The battle's share of the general's total WAR: ``expected_war * aggregation_weight``."""
+        return self.expected_war * self.aggregation_weight
+
+
+@dataclass(frozen=True)
+class PooledPairDraws:
+    """Pooled draws of each (general, war) weighted total, for within-war rank intervals.
+
+    Attributes:
+        draws: ``(general_id, war_id) -> (N,)`` draws, row ``n`` being the same
+            posterior draw for every pair.
+    """
+
+    draws: Mapping[tuple[int, int], np.ndarray]
 
 
 @dataclass(frozen=True)

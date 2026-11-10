@@ -133,9 +133,7 @@ def check_conforms(module: ModuleType) -> None:
         for p in signature.parameters.values()
         if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
     ]
-    accepts_var_positional = any(
-        p.kind is p.VAR_POSITIONAL for p in signature.parameters.values()
-    )
+    accepts_var_positional = any(p.kind is p.VAR_POSITIONAL for p in signature.parameters.values())
 
     if not positional and not accepts_var_positional:
         raise StageConformanceError(

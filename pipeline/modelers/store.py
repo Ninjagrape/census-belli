@@ -50,10 +50,12 @@ _INSERT_DETAIL = text(
     """
     INSERT INTO battle_war_details (
         run_id, battle_id, general_id, war_contribution,
-        win_prob_model, win_prob_baseline, actual_outcome, attribution_weight
+        win_prob_model, win_prob_baseline, actual_outcome, attribution_weight,
+        aggregation_weight
     ) VALUES (
         :run_id, :battle_id, :general_id, :war_contribution,
-        :win_prob_model, :win_prob_baseline, :actual_outcome, :attribution_weight
+        :win_prob_model, :win_prob_baseline, :actual_outcome, :attribution_weight,
+        :aggregation_weight
     )
     """
 )
@@ -87,6 +89,8 @@ class WarDetailRow:
 
     ``win_prob_model`` and ``win_prob_baseline`` hold the side's EXPECTED
     SCORE, ``P(win) + 0.5 P(indecisive)``, despite the column names.
+    ``war_contribution`` is the unweighted entry xWAR; the general's
+    ``total_war`` sums ``war_contribution * aggregation_weight``.
     """
 
     battle_id: int
@@ -96,6 +100,7 @@ class WarDetailRow:
     win_prob_baseline: float
     actual_outcome: float
     attribution_weight: float
+    aggregation_weight: float = 1.0
 
 
 def start_run(

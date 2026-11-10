@@ -49,7 +49,7 @@ _LOAD_SIDES = text(
     """
     SELECT bs.side_id, bs.battle_id, b.year_astronomical,
            CAST(bs.outcome AS TEXT), bs.is_defender,
-           CAST(b.battle_type AS TEXT), bs.est_troops_neutral_log_mean
+           CAST(b.battle_type AS TEXT), bs.est_troops_neutral_log_mean, b.war_id
     FROM battle_sides bs
     JOIN battles b ON b.battle_id = bs.battle_id
     ORDER BY bs.side_id
@@ -142,6 +142,7 @@ def load_side_inputs(conn: Any) -> list[SideInput]:
             commanders=tuple(by_side.get(int(side_id), ())),
             battle_type=battle_type,
             log_troops=None if log_troops is None else float(log_troops),
+            war_id=None if war_id is None else int(war_id),
         )
         for (
             side_id,
@@ -151,6 +152,7 @@ def load_side_inputs(conn: Any) -> list[SideInput]:
             is_defender,
             battle_type,
             log_troops,
+            war_id,
         ) in conn.execute(_LOAD_SIDES).fetchall()
     ]
 

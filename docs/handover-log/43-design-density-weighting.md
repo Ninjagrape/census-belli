@@ -234,6 +234,26 @@ duplicate in `wars`): merge before within-war ranks are published.
 Run 52 gates false: fmi_top_generals, top_generals_cross_component,
 posterior_predictive_category_check.
 
+**Implemented 2026-11-11** (7f2f59a, merged cbb0a60): new
+`pipeline/modelers/aggregation.py`, `pipeline/reporters/within_war.py`,
+migration 0011 (`aggregation_weight`), seven variants (`war_unweighted`,
+`war_dref_low/high`, `war_power_low/high`, `rule_single_half`,
+`war_density_component`). Implementer's calls, BMR-ruled: `AggregationConfig`
+carries `rule_single_scale` (default 1, not in yaml); refit variants take the
+baseline's density-only per-battle weights (mean over entries if a battle spans
+components) and apply the scale from their own design; no-war bucket is
+`war_id = -1`; the report ranks within-war on generals with >= `min_battles`
+in that war and picks the primary war among those (can differ from raw largest
+`sum a_e`: disclose). BMR on the code: GO with changes; MAJOR-1 (refit
+variants applied `rule_single_scale` twice) and MINORs 2-6 fixed with tests.
+Verified: unit 2812, ruff (code dirs), mypy 170. **Not verified:** integration
+tests written but unrun (migration up/down, model stage writes the weight,
+report gate fails on a broken weight; `test_method_none_writes_unit_aggregation_weights`
+commits an extra pooled run, check run-count assertions in that module).
+Wars 27/28 duplicate must be merged **before** refit 8 (a merge between model
+and report silently drops that war's intervals; now logged as
+`within_war_pair_draws_missing`).
+
 ## 10. Session 2026-11-10 (second half): data-fix drafts and rule_single
 
 **DB access.** No `DATABASE_URL` was set anywhere; earlier sessions used the

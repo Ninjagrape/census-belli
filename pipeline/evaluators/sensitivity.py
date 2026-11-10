@@ -18,6 +18,7 @@ from pipeline.evaluators.target import PublishedRun, round_x_diffs
 from pipeline.evaluators.variants import (
     NotEvaluableError,
     VariantSpec,
+    aggregation_override,
     apply_battle_filter,
     apply_side_transform,
     collapse_three_level,
@@ -31,12 +32,13 @@ from pipeline.evaluators.variants import (
 )
 from pipeline.imputers.likelihood import NeutralDraws
 from pipeline.imputers.priors import load_priors
+from pipeline.modelers.aggregation import AggregationConfig, battle_weight_map
 from pipeline.modelers.config import ModelParams
 from pipeline.modelers.design import build_design
 from pipeline.modelers.load import ImputedRound
 from pipeline.modelers.pool import rank_descending
 from pipeline.modelers.records import DesignParams, ModelDesign, SideInput
-from pipeline.modelers.summarise import PooledFit
+from pipeline.modelers.summarise import PooledFit, resolve_weights
 
 __all__ = [
     "RankTable",
@@ -121,6 +123,18 @@ class SensitivityInputs:
     load_neutral: Callable[[], NeutralDraws] | None = None
     load_imputed_sides: Callable[[], frozenset[int]] | None = None
     era_bins: tuple[tuple[str, int | None], ...] | None = None
+
+    def baseline_battle_weights(self) -> dict[int, float]:
+        """The baseline design's aggregation weight per ``battle_id``.
+
+        Refit variants are weighted with these, so a variant isolates its own
+        effect and does not re-measure density on its changed battle set. Density
+        only: ``rule_single_scale`` is applied afterwards by ``entry_weights``, so
+        it must not be baked into the map as well.
+        """
+        density_only = dataclasses.replace(self.mp.aggregation, rule_single_scale=1.0)
+        weights = resolve_weights(self.design, density_only, None)
+        return battle_weight_map(self.design, weights)
 
     @property
     def n_rounds(self) -> int:
@@ -278,7 +292,13 @@ def _fitted(
     **fit_kwargs: Any,
 ) -> _Outcome:
     result = fit_pooled(
-        design, x_diffs, inputs.mp, seed=inputs.seed, label=f"sens_{label}", **fit_kwargs
+        design,
+        x_diffs,
+        inputs.mp,
+        seed=inputs.seed,
+        label=f"sens_{label}",
+        battle_weights=inputs.baseline_battle_weights(),
+        **fit_kwargs,
     )
     fit = result.pooled
     return _Outcome(
@@ -368,13 +388,22 @@ def _post_hoc(
 ) -> _Outcome | None:
     percentile = float(spec.options.get("replacement_percentile", inputs.mp.replacement_percentile))
     realised = spec.options.get("rank_by") == "realised"
-    if percentile == inputs.mp.replacement_percentile and not realised:
+    base_aggregation = inputs.mp.aggregation
+    aggregation = AggregationConfig.from_mapping(
+        {**base_aggregation.as_dict(), **aggregation_override(spec.options)}
+    )
+    if (
+        percentile == inputs.mp.replacement_percentile
+        and not realised
+        and aggregation == base_aggregation
+    ):
         return None
     fit = repool(
         inputs.design,
         baseline.rounds,
         replacement_percentile=percentile,
         rank_by=inputs.mp.rank_by,
+        war_aggregation=aggregation,
     )
     score = fit.realised_mean if realised else fit.score
     return _Outcome(inputs.design, fit, score, _counts(inputs.design), None)

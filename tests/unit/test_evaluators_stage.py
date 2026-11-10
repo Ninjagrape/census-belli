@@ -60,7 +60,7 @@ def test_params_read_the_spec_defaults() -> None:
     )
     assert (mp.max_rhat, mp.max_divergences) == (model_mp.max_rhat, model_mp.max_divergences)
     assert model_mp.min_ess_bulk > mp.min_ess_bulk
-    assert len(parse_variants(params.sensitivity_variants)) == 11
+    assert len(parse_variants(params.sensitivity_variants)) == 18
 
 
 def test_eval_floor_never_raises_a_model_threshold_below_400(tmp_path: Path) -> None:

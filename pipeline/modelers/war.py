@@ -25,6 +25,12 @@ raw ``S`` of latent sides): centring skills but not the latent sides' scores
 would shift a named side against an unknown opponent and corrupt both
 ``E_model`` and ``E_rep``. :func:`centre_skills` is for reporting only.
 
+5. A general's totals sum ``a_e * xwar_entry[e]`` over their entries, ``a_e``
+   being the density-based aggregation weight of the entry's battle
+   (:mod:`pipeline.modelers.aggregation`; 1 when no weight is given). Entries
+   themselves are stored unweighted, so a weighted total equals
+   ``sum(a_e * war_contribution)``.
+
 Latent (unknown or unattributed) sides get a side value like any other but
 no contributions, so a battle against one still gives its named opponent a
 WAR that uses the drawn ``S`` of the latent side.
@@ -60,8 +66,8 @@ class WarDraws:
         xwar_entry: Contribution per commander entry, ``(T, n_entries)``,
             aligned with ``design.cmd_side``.
         realised_entry: Realised contribution per entry.
-        total_xwar: Sum of ``xwar_entry`` per general, ``(T, n_generals)``.
-        total_realised: Sum of ``realised_entry`` per general.
+        total_xwar: Weighted sum of ``xwar_entry`` per general, ``(T, n_generals)``.
+        total_realised: Weighted sum of ``realised_entry`` per general.
     """
 
     s_rep: np.ndarray
@@ -112,6 +118,7 @@ def compute_war(
     c1: np.ndarray,
     c2: np.ndarray,
     replacement_percentile: float = DEFAULT_REPLACEMENT_PERCENTILE,
+    entry_weight: np.ndarray | None = None,
 ) -> WarDraws:
     """Expected and realised WAR for every draw.
 
@@ -127,6 +134,9 @@ def compute_war(
         c1: ``(T,)``.
         c2: ``(T,)``.
         replacement_percentile: Percentile defining replacement level.
+        entry_weight: Aggregation weight per commander entry, applied to the
+            per-general totals only. None means all ones and keeps the
+            unweighted summation untouched, so the totals are bit-exact.
 
     Returns:
         The per-draw WAR quantities.
@@ -190,8 +200,12 @@ def compute_war(
     total_xwar = np.zeros((n_draws, design.n_generals))
     total_realised = np.zeros((n_draws, design.n_generals))
     for entry, general in enumerate(design.cmd_general):
-        total_xwar[:, general] += xwar_entry[:, entry]
-        total_realised[:, general] += realised_entry[:, entry]
+        if entry_weight is None:
+            total_xwar[:, general] += xwar_entry[:, entry]
+            total_realised[:, general] += realised_entry[:, entry]
+        else:
+            total_xwar[:, general] += entry_weight[entry] * xwar_entry[:, entry]
+            total_realised[:, general] += entry_weight[entry] * realised_entry[:, entry]
 
     return WarDraws(
         s_rep=s_rep,

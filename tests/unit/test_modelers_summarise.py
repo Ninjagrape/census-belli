@@ -7,6 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from pipeline.modelers.aggregation import AggregationConfig
 from pipeline.modelers.design import build_design
 from pipeline.modelers.model import PosteriorDraws, assemble_side_scores
 from pipeline.modelers.records import ModelDesign
@@ -20,6 +21,7 @@ from pipeline.modelers.summarise import (
 from tests.unit.modelers_helpers import battle
 
 K = 40
+NO_WEIGHTS = AggregationConfig(method="none")
 
 
 def _design() -> ModelDesign:
@@ -50,7 +52,7 @@ def _draws(design: ModelDesign, seed: int) -> PosteriorDraws:
 def test_pooled_sd_widened_interval_and_decomposition() -> None:
     design = _design()
     x = np.linspace(-1.0, 1.0, design.n_battles)
-    reductions = [reduce_draws(design, _draws(design, s), x, 40.0) for s in (1, 2)]
+    reductions = [reduce_draws(design, _draws(design, s), x, 40.0, NO_WEIGHTS) for s in (1, 2)]
 
     pooled = pool_reductions(design, reductions, "total_war")
 
@@ -77,7 +79,9 @@ def test_pooled_sd_widened_interval_and_decomposition() -> None:
 
 def test_single_fit_summary_uses_plain_posterior_moments() -> None:
     design = _design()
-    reduction = reduce_draws(design, _draws(design, 3), np.zeros(design.n_battles), 40.0)
+    reduction = reduce_draws(
+        design, _draws(design, 3), np.zeros(design.n_battles), 40.0, NO_WEIGHTS
+    )
 
     single = summarise_single(design, reduction, "skill_mean")
 
@@ -90,7 +94,7 @@ def test_single_fit_summary_uses_plain_posterior_moments() -> None:
 def test_pooled_war_interval_and_adjacent_order_probability() -> None:
     design = _design()
     x = np.linspace(-1.0, 1.0, design.n_battles)
-    reductions = [reduce_draws(design, _draws(design, s), x, 40.0) for s in (1, 2)]
+    reductions = [reduce_draws(design, _draws(design, s), x, 40.0, NO_WEIGHTS) for s in (1, 2)]
 
     pooled = pool_reductions(design, reductions, "total_war")
 
@@ -106,7 +110,9 @@ def test_pooled_war_interval_and_adjacent_order_probability() -> None:
 
 def test_single_fit_war_interval_matches_quantiles() -> None:
     design = _design()
-    reduction = reduce_draws(design, _draws(design, 3), np.zeros(design.n_battles), 40.0)
+    reduction = reduce_draws(
+        design, _draws(design, 3), np.zeros(design.n_battles), 40.0, NO_WEIGHTS
+    )
 
     single = summarise_single(design, reduction, "total_war")
 
@@ -149,7 +155,7 @@ def test_optional_term_summaries_are_rubin_pooled_with_the_defender_correlation(
             delta_water_air=rng.normal(0.2, 0.1, K),
             beta_force_group=np.stack([np.full(K, 0.5), np.full(K, 0.7)], axis=1),
         )
-        reductions.append(reduce_draws(design, draws, x, 40.0))
+        reductions.append(reduce_draws(design, draws, x, 40.0, NO_WEIGHTS))
     terms = pool_reductions(design, reductions, "total_war").term_summaries
     assert set(terms) == {"beta_def", "mu_unknown", "delta_water_air", "beta_water_air"}
     assert terms["beta_water_air"]["mean"] == pytest.approx(0.7)

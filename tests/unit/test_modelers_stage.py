@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import yaml
 
+from pipeline.modelers.aggregation import AggregationConfig
 from pipeline.modelers.components import components
 from pipeline.modelers.config import load_model_params
 from pipeline.modelers.design import build_design
@@ -22,6 +23,8 @@ from pipeline.modelers.load import (
 from pipeline.modelers.outputs import to_jsonable
 from pipeline.quality import QualityRunner
 from tests.unit.modelers_helpers import battle
+
+NO_WEIGHTS = AggregationConfig(method="none")
 
 
 def _write_round(root: Path, n: int, run_id: int, scale: str = "neutral") -> None:
@@ -197,7 +200,9 @@ def test_circularity_gate_says_so_when_the_joint_fit_did_not_run() -> None:
         sigma_skill=np.ones(30),
     )
     x = np.zeros(design.n_battles)
-    pooled = pool_reductions(design, [reduce_draws(design, draws, x, 40.0)] * 2, "total_war")
+    pooled = pool_reductions(
+        design, [reduce_draws(design, draws, x, 40.0, NO_WEIGHTS)] * 2, "total_war"
+    )
 
     results = run_gates(
         design=design,

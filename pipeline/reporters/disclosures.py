@@ -50,9 +50,16 @@ STATIC_DISCLOSURES: Final[tuple[str, ...]] = (
     "Technology is not modelled. A commander from a period with a large technological edge "
     "is compared on the same scale as one without it.",
     "Naval and aerial battles share one population and one force slope with land battles.",
-    "Total WAR is volume weighted: it sums expected WAR over credited battles, so a gap in a "
-    "general's era coverage in the corpus is also a gap in their rank. WAR per battle is shown "
-    "beside it.",
+    "Total WAR is density-weighted: it sums each battle's expected WAR times a weight that "
+    "shrinks as the number of included battles in the surrounding years grows, so a crowded "
+    "period such as the American Civil War does not turn volume into rank. Within one war the "
+    "weight is nearly constant, so the within-war rank is still close to a volume rank. WAR per "
+    "battle is the unweighted mean beside it, so it times credited battles is not total WAR.",
+    "Within-war ranks are on posterior means, with a 5th to 95th percentile rank interval from "
+    "the pooled draws; only generals with at least the minimum number of credited battles in a "
+    "war are ranked in it, and battles with no recorded war are not ranked. The cross-war "
+    "comparison rests on prior-centred components, so the primary-war rank is the honest "
+    "within-era statement and the global rank is not identified across eras.",
     "Attribution weights are fixed data from the classify stage. Where several commanders "
     "share a side the default split is equal, and the model does not learn who actually "
     "commanded.",

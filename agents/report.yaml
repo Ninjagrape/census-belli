@@ -131,11 +131,11 @@ quality_checks:
             AND diagnostics ->> 'estimates_written' = 'true'
         )
         GROUP BY gse.general_id, gse.total_war
-        HAVING ABS(gse.total_war - COALESCE(SUM(bwd.war_contribution), 0)) > 0.01
+        HAVING ABS(gse.total_war - COALESCE(SUM(bwd.war_contribution * COALESCE(bwd.aggregation_weight, 1)), 0)) > 0.01
       ) t
     threshold: "= 0"
     severity: error
-    description: "Aggregate WAR must equal the sum of its per-battle contributions, or the explorer will contradict the ranking"
+    description: "Aggregate WAR must equal the sum of its per-battle contributions times their aggregation weights, or the explorer will contradict the ranking"
 
   - name: reported_run_converged
     # The run selection already excludes unconverged runs, so this asks

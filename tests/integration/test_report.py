@@ -576,6 +576,46 @@ def test_war_decomposition_gate_fails_when_a_total_is_corrupted(
     assert corrupted.actual_value == 1
 
 
+def test_war_decomposition_gate_uses_the_aggregation_weights_and_fails_on_a_broken_one(
+    conn: Connection, world: dict[str, Any], tmp_path: Path
+) -> None:
+    spec = load_agent_spec("report", _write_inputs(tmp_path, world))
+    check = [c for c in spec["quality_checks"] if c["name"] == "war_decomposition_reconciles"]
+    runner = QualityRunner(conn, spec["params"])
+    octavian = world["general_ids"]["Octavian"]
+    params = {"r": world["run_id"], "g": octavian}
+
+    # Weighted consistently: halve every row's weight and the stored total.
+    conn.execute(
+        text(
+            "UPDATE battle_war_details SET aggregation_weight = 0.5 "
+            "WHERE run_id = :r AND general_id = :g"
+        ),
+        params,
+    )
+    conn.execute(
+        text(
+            "UPDATE general_skill_estimates SET total_war = total_war / 2 "
+            "WHERE run_id = :r AND general_id = :g"
+        ),
+        params,
+    )
+    assert runner.run_all(check)[0].passed
+
+    # A deliberately broken weight no longer reconciles with the stored total.
+    conn.execute(
+        text(
+            "UPDATE battle_war_details SET aggregation_weight = 0.9 "
+            "WHERE run_id = :r AND general_id = :g"
+        ),
+        params,
+    )
+    broken = runner.run_all(check)[0]
+
+    assert not broken.passed
+    assert broken.severity is Severity.ERROR
+
+
 def test_cli_path_runs_the_spec_gates_over_the_overridden_directories(
     engine: Engine, world: dict[str, Any], tmp_path: Path
 ) -> None:

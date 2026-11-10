@@ -171,9 +171,37 @@ params:
       kind: post_hoc
       description: "Replacement level at the median instead of the 40th percentile"
       replacement_percentile: 50
+    - name: war_unweighted
+      kind: post_hoc
+      description: "Total WAR as the plain sum of entry xWAR (no density weighting)"
+      method: none
+    - name: war_dref_low
+      kind: post_hoc
+      description: "Density weighting with density_ref 20 instead of the configured value"
+      density_ref: 20.0
+    - name: war_dref_high
+      kind: post_hoc
+      description: "Density weighting with density_ref 40 instead of the configured value"
+      density_ref: 40.0
+    - name: war_power_low
+      kind: post_hoc
+      description: "Density weighting with power 0.25 instead of the configured value"
+      power: 0.25
+    - name: war_power_high
+      kind: post_hoc
+      description: "Density weighting with power 1.0 instead of the configured value"
+      power: 1.0
+    - name: rule_single_half
+      kind: post_hoc
+      description: "Halve the aggregation weight of rule_single entries (stand-in for cutting a sole commander's credit)"
+      rule_single_scale: 0.5
+    - name: war_density_component
+      kind: post_hoc
+      description: "Count density only within the general-general comparison component"
+      scope: component
     - name: realised_war
       kind: post_hoc
-      description: "Rank by realised WAR (outcome minus replacement) instead of expected WAR"
+      description: "Rank by density-weighted realised WAR (outcome minus replacement) instead of expected WAR"
       rank_by: realised
 
 prompt: null

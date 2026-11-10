@@ -14,6 +14,7 @@ from pipeline.reporters.disclosures import interval_method_note
 from pipeline.reporters.records import BattleDetail
 from pipeline.reporters.tables import RankedGeneral
 from pipeline.reporters.view import ReportView
+from pipeline.reporters.within_war import NO_WAR_LABEL, WithinWarRow
 
 __all__ = [
     "CSV_COLUMNS",
@@ -59,11 +60,21 @@ CSV_COLUMNS: Final[tuple[str, ...]] = (
     "skill_ci90_lo",
     "skill_ci90_hi",
     "component_id",
+    "primary_war",
+    "primary_war_rank",
+    "primary_war_n",
+    "component_rank",
+    "component_n",
 )
 
 LABELS: Final[dict[str, str]] = {
-    "total_war": "Expected WAR (total)",
-    "war_per_battle": "Expected WAR per battle",
+    "total_war": "Density-weighted expected WAR (total)",
+    "war_per_battle": "Expected WAR per battle (unweighted mean; times battles is not total WAR)",
+    "weighted_war": "Battle's contribution to total WAR: expected WAR times aggregation weight",
+    "aggregation_weight": "Density weight of the battle (1 for no down-weighting)",
+    "within_war_rank_interval": (
+        "5th to 95th percentile of the general's rank within the war across posterior draws"
+    ),
     "war_ci": (
         "95% credible interval on total WAR; war_interval_method says whether it is the stored "
         "posterior interval or, for older runs, a normal approximation (total WAR plus or "
@@ -78,9 +89,12 @@ LABELS: Final[dict[str, str]] = {
 }
 
 
-def _scalars(g: RankedGeneral, provisional: bool) -> dict[str, Any]:
+def _scalars(g: RankedGeneral, view: ReportView) -> dict[str, Any]:
     """The per-general fields shared by the CSV and the JSON, full precision."""
     e, r = g.estimate, g.rubin
+    provisional = view.provisional
+    primary = None if view.within_war is None else view.within_war.primary.get(e.general_id)
+    comp = view.component_rank.get(e.general_id)
     return {
         "rank": g.rank,
         "headline_rank": g.headline_rank,
@@ -114,6 +128,11 @@ def _scalars(g: RankedGeneral, provisional: bool) -> dict[str, Any]:
         "skill_ci90_lo": e.skill_ci90_lo,
         "skill_ci90_hi": e.skill_ci90_hi,
         "component_id": r.component_id,
+        "primary_war": None if primary is None else primary.war_name,
+        "primary_war_rank": None if primary is None else primary.rank,
+        "primary_war_n": None if primary is None else primary.n_ranked,
+        "component_rank": None if comp is None else comp[0],
+        "component_n": None if comp is None else comp[1],
     }
 
 
@@ -151,7 +170,7 @@ def write_rankings_csv(path: Path, view: ReportView) -> int:
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(CSV_COLUMNS)
     for g in rows:
-        fields = _scalars(g, view.provisional)
+        fields = _scalars(g, view)
         writer.writerow([_cell(fields[c], precision, text=c in TEXT_COLUMNS) for c in CSV_COLUMNS])
     write_text_atomic(path, buffer.getvalue())
     return len(rows)
@@ -179,7 +198,11 @@ def _battle(b: BattleDetail) -> dict[str, Any]:
         "side_outcome": b.side_outcome,
         "command_role": b.command_role,
         "attribution_weight": b.attribution_weight,
+        "war_id": b.war_id,
+        "war": b.war_name,
+        "aggregation_weight": b.aggregation_weight,
         "expected_war": b.expected_war,
+        "weighted_war": b.weighted_war,
         "expected_score_model": b.expected_score_model,
         "expected_score_replacement": b.expected_score_replacement,
         "actual_outcome": b.actual_outcome,
@@ -208,6 +231,36 @@ def _sensitivity(view: ReportView, ids: set[int]) -> dict[str, Any] | None:
     }
 
 
+def _within_war_row(r: WithinWarRow) -> dict[str, Any]:
+    return {
+        "general_id": r.general_id,
+        "name": r.name,
+        "total": r.total,
+        "n_battles": r.n_battles,
+        "rank": r.rank,
+        "n_ranked": r.n_ranked,
+        "rank_lo": r.rank_lo,
+        "rank_hi": r.rank_hi,
+    }
+
+
+def _within_war_payload(view: ReportView) -> dict[str, Any]:
+    """Every war's ranked table for the explorer's war selector, plus the unranked bucket."""
+    tables = view.within_war
+    if tables is None:
+        return {"wars": [], "no_war": []}
+    wars = [
+        {"war_id": war, "name": rows[0].war_name, "rows": [_within_war_row(r) for r in rows]}
+        for war, rows in sorted(tables.wars.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    ]
+    return {
+        "wars": wars,
+        "no_war": [_within_war_row(r) for r in tables.no_war],
+        "no_war_label": NO_WAR_LABEL,
+        "min_battles": view.params.min_battles,
+    }
+
+
 def build_payload(
     view: ReportView, *, limit: int | None = None, coverage: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -231,7 +284,7 @@ def build_payload(
     ids = {g.estimate.general_id for g in chosen}
     generals = [
         {
-            **_scalars(g, view.provisional),
+            **_scalars(g, view),
             "battles": [_battle(b) for b in view.battles.get(g.estimate.general_id, ())],
         }
         for g in chosen
@@ -256,6 +309,7 @@ def build_payload(
         "n_generals_total": len(everyone),
         "n_generals_shown": len(chosen),
         "generals": generals,
+        "within_war": _within_war_payload(view),
         "sensitivity": _sensitivity(view, ids),
         "evaluation_unavailable": view.evaluation_reason or None,
     }

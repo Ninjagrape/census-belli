@@ -111,6 +111,26 @@ replacement_percentile: 40
 # total_war (Arsht's choice, volume-weighted) or skill_mean (per-battle quality).
 rank_by: total_war
 
+# How per-entry xWAR is weighted into a general's total_war (handover-log 43).
+# total_war scales with credited volume and corpus density turns volume into
+# rank: the ACW has 100+ credited battles a year, Napoleonic and WW2 about 25.
+# Each entry on battle b is weighted a_b = min(1, (density_ref / d_b) ** power),
+# d_b = included battles within window_years of b's year, over 2 * window_years
+# + 1, counting every war (scope: global). The likelihood and the stored
+# per-entry xWAR (battle_war_details.war_contribution) are unweighted;
+# war_per_battle stays the unweighted mean, so war_per_battle * n_battles is not
+# total_war. method: none reproduces the unweighted totals exactly.
+war_aggregation:
+  method: density        # density | none
+  # Run 52 (1535 battles) measured the 75th percentile of d outside the ACW at
+  # 30.0 under this definition. A number, not a percentile rule.
+  density_ref: 30.0
+  power: 0.5
+  window_years: 1
+  # global | component. component counts density only within the general-general
+  # comparison component (evaluate variant war_density_component).
+  scope: global
+
 # Inputs and outputs. neutral (primary) reads the regime-neutral rounds.
 # published mixes inflation regimes and is a sensitivity run: its model_runs
 # rows get a "_published" model_type suffix so the primary ranking, which

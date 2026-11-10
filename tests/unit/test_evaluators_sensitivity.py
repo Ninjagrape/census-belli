@@ -57,6 +57,13 @@ def test_sensitivity_reports_every_variant_status_and_shares_one_seed(
         "g_unlabelled_minus_1sd": "not_evaluable",
         "replacement_50th": "ok",
         "realised_war": "ok",
+        "war_unweighted": "ok",
+        "war_dref_low": "ok",
+        "war_dref_high": "ok",
+        "war_power_low": "ok",
+        "war_power_high": "ok",
+        "rule_single_half": "ok",
+        "war_density_component": "ok",
     }
     flat = next(v for v in result.variants if v.spec.name == PRIORS)
     assert flat.message == "RuntimeError: sampler exploded"
