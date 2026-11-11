@@ -487,6 +487,13 @@ def test_an_offline_run_writes_the_cache_misses_to_a_batch_file(
         )
     }
 
+    sole_pairs = classify_stage.build_pending_sole_commander_requests(conn, seed["raw_root"], spec)
+    sole_expected = {
+        request_hash(request, config["provider"], config["model"]) for _side, request in sole_pairs
+    }
+    # Mark Antony is the fixture's only single-commander side with an article.
+    assert [side.side_id for side, _request in sole_pairs] == [seed["antony_side"]]
+
     outcome = classify_stage.run(spec, context=StageContext(db_conn=conn))
 
     assert outcome is not None and outcome.batch_file is not None
@@ -500,7 +507,11 @@ def test_an_offline_run_writes_the_cache_misses_to_a_batch_file(
     # does not exist before the first run; afterwards the export path must build
     # the identical one, or the answer imported between runs would never be found.
     assert expected < hashes
-    extra = hashes - expected
+    # The sole-commander request for the single-commander side is exported too,
+    # and is distinct from every role request.
+    assert sole_expected and sole_expected.isdisjoint(expected)
+    assert sole_expected <= hashes
+    extra = hashes - expected - sole_expected
     assert len(extra) == 1
     after = {
         request_hash(request, config["provider"], config["model"])
@@ -541,8 +552,15 @@ def test_the_offline_script_builds_the_same_request_hash_as_the_stage(
         request_hash(request, config["provider"], config["model"]) for request in script_requests
     }
 
-    assert set(stage_hashes.values()) == script_hashes
-    assert script_hashes, "expected at least one pending request to export"
+    sole_hashes = {
+        request_hash(request, config["provider"], config["model"])
+        for _side, request in classify_stage.build_pending_sole_commander_requests(
+            conn, seed["raw_root"], spec
+        )
+    }
+    assert sole_hashes, "expected a sole-commander request for the single-commander side"
+    assert sole_hashes.isdisjoint(stage_hashes.values())
+    assert set(stage_hashes.values()) | sole_hashes == script_hashes
 
 
 def test_a_single_commander_side_is_field_commander_with_full_weight(
@@ -1084,8 +1102,13 @@ def test_a_cached_missingness_answer_is_applied_on_the_rerun(
     )
     assert row.missingness_class == "mar"
     assert "LLM classification" in row.notes
-    # Only the uncached no-article side is still waiting.
-    assert second is not None and second.deferred_requests == 1
+    # Still waiting: the uncached no-article side's role request, and the
+    # sole-commander request for the single-commander side.
+    sole_pending = classify_stage.build_pending_sole_commander_requests(
+        conn, seed["raw_root"], spec
+    )
+    assert len(sole_pending) == 1
+    assert second is not None and second.deferred_requests == 2
 
 
 def test_terrain_is_written_only_where_empty_and_marks_its_log_row(

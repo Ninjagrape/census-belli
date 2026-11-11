@@ -356,7 +356,9 @@ CREATE TABLE battle_commanders (
     -- attribution (may be learned by the model or set by extraction)
     attribution_weight  DOUBLE PRECISION DEFAULT 1.0  -- 0..1, how much credit this person gets
         CHECK (attribution_weight BETWEEN 0.0 AND 1.0),
-    attribution_method  TEXT DEFAULT 'equal',          -- 'equal', 'role_heuristic', 'model_inferred', 'manual'
+    attribution_method  TEXT DEFAULT 'equal',          -- 'equal', 'role_heuristic', 'model_inferred', 'manual', 'rule_single', 'superior_partial'
+    sole_commander_verdict TEXT                        -- classify's answer for a sole listed commander; NULL = not asked or unanswered
+        CHECK (sole_commander_verdict IN ('directed', 'unclear', 'superior_not_directing')),
 
     -- provenance: how do we know this person commanded here
     source_id           INT REFERENCES sources(source_id),

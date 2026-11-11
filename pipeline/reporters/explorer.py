@@ -55,7 +55,7 @@ ${cap_note}
 <h2 id="detail-name"></h2>
 <p id="detail-summary"></p>
 <div class="scroll"><table id="battle-table"><thead><tr>
-<th>Battle</th><th>Year</th><th>Side</th><th>Outcome</th><th>Role</th><th>Weight</th>
+<th>Battle</th><th>Year</th><th>Side</th><th>Outcome</th><th>Role</th><th>Method</th><th>Weight</th>
 <th>Expected WAR (entry)</th><th>Density weight</th><th>Weighted contribution</th>
 <th>Expected score (model)</th><th>Expected score (replacement)</th>
 <th>Actual outcome</th></tr></thead><tbody></tbody></table></div>

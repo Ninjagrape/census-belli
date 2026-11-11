@@ -24,10 +24,11 @@ from pipeline.imputers.priors import era_of_year
 from pipeline.modelers.aggregation import AggregationConfig
 from pipeline.modelers.load import ImputedRound
 from pipeline.modelers.priors import ModelPriors
-from pipeline.modelers.records import CommanderInput, ModelDesign, SideInput
+from pipeline.modelers.records import SUPERIOR_PARTIAL, CommanderInput, ModelDesign, SideInput
 
 __all__ = [
     "AGGREGATION_KEYS",
+    "DESIGN_PARAM_KEYS",
     "NotEvaluableError",
     "aggregation_override",
     "VariantKind",
@@ -50,6 +51,7 @@ VariantKind = Literal[
     "side_transform",
     "battle_filter",
     "design_transform",
+    "design_params",
     "x_source",
     "priors",
     "post_hoc",
@@ -62,6 +64,9 @@ EQUAL_METHOD: Final[str] = "variant_equal"
 AGGREGATION_KEYS: Final[frozenset[str]] = frozenset(
     {"method", "density_ref", "power", "window_years", "scope", "rule_single_scale"}
 )
+# Options of the design_params variants: overrides of DesignParams, applied
+# when the design is rebuilt from the same sides (handover-log 44, A5).
+DESIGN_PARAM_KEYS: Final[frozenset[str]] = frozenset({"superior_weight", "unclear_as_superior"})
 _DEFAULT_FLAT_PRIORS: Final[Mapping[str, float]] = {"skill_prior_sd": 5.0, "beta_force_sd": 2.0}
 
 # name -> (kind, allowed option keys, defaults)
@@ -92,7 +97,16 @@ _KNOWN: Final[Mapping[str, tuple[str, frozenset[str], Mapping[str, Any]]]] = {
     "war_dref_high": ("post_hoc", AGGREGATION_KEYS, {"density_ref": 40.0}),
     "war_power_low": ("post_hoc", AGGREGATION_KEYS, {"power": 0.25}),
     "war_power_high": ("post_hoc", AGGREGATION_KEYS, {"power": 1.0}),
+    # Acts on method rule_single only: directed and unclear sole commanders,
+    # never superior_partial (those are already cut in the likelihood).
     "rule_single_half": ("post_hoc", AGGREGATION_KEYS, {"rule_single_scale": 0.5}),
+    "superior_zero": ("design_params", DESIGN_PARAM_KEYS, {"superior_weight": 0.0}),
+    "superior_half": ("design_params", DESIGN_PARAM_KEYS, {"superior_weight": 0.5}),
+    "superior_unclear_too": (
+        "design_params",
+        DESIGN_PARAM_KEYS,
+        {"unclear_as_superior": True},
+    ),
     "war_density_component": ("post_hoc", AGGREGATION_KEYS, {"scope": "component"}),
     "g_unlabelled_plus_1sd": ("regime_shift", frozenset({"n_sd"}), {"n_sd": 1.0}),
     "g_unlabelled_minus_1sd": ("regime_shift", frozenset({"n_sd"}), {"n_sd": -1.0}),
@@ -147,6 +161,10 @@ def _check_values(name: str, options: Mapping[str, Any]) -> None:
         raise ValueError(f"variant {name!r}: n_sd must be non-zero")
     if "rank_by" in options and options["rank_by"] != "realised":
         raise ValueError(f"variant {name!r}: rank_by must be 'realised'")
+    if "superior_weight" in options and not 0.0 <= _number(name, options, "superior_weight") < 1.0:
+        raise ValueError(f"variant {name!r}: superior_weight must be in [0, 1)")
+    if "unclear_as_superior" in options and not isinstance(options["unclear_as_superior"], bool):
+        raise ValueError(f"variant {name!r}: unclear_as_superior must be a boolean")
     override = aggregation_override(options)
     if override:
         try:
@@ -254,9 +272,13 @@ def _require_kind(spec: VariantSpec, kind: str) -> None:
 
 
 def _equal_side(side: SideInput) -> SideInput:
+    # superior_partial rows keep method and weight: the design reads the method,
+    # and equalising would turn the superior cut back into a full credit.
+    kept = tuple(c for c in side.commanders if c.attribution_method == SUPERIOR_PARTIAL)
     first_row: dict[int, CommanderInput] = {}
     for c in side.commanders:
-        first_row.setdefault(c.general_id, c)
+        if c.attribution_method != SUPERIOR_PARTIAL:
+            first_row.setdefault(c.general_id, c)
     if not first_row:
         return side
     weight = 1.0 / len(first_row)
@@ -264,7 +286,7 @@ def _equal_side(side: SideInput) -> SideInput:
         dataclasses.replace(c, attribution_weight=weight, attribution_method=EQUAL_METHOD)
         for c in first_row.values()
     )
-    return dataclasses.replace(side, commanders=commanders)
+    return dataclasses.replace(side, commanders=kept + commanders)
 
 
 def _has_positive_weight(commanders: Sequence[CommanderInput]) -> bool:
@@ -438,6 +460,7 @@ _CLOSE_FIELDS: Final[tuple[str, ...]] = (
     "cmd_weight",
     "side_unknown_share",
     "side_unattributed_share",
+    "side_subordinate_share",
 )
 
 

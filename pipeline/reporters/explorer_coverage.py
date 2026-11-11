@@ -36,7 +36,7 @@ COVERAGE_JS: Final[str] = r"""
   var ERA = {"ancient": "#0072B2", "medieval": "#E69F00", "early modern": "#009E73",
     "Revolutionary and Napoleonic": "#D55E00", "later nineteenth century": "#CC79A7",
     "twentieth century and later": "#56B4E9"};
-  var METHOD = {llm: "#0072B2", rule_single: "#D55E00", default_split: "#E69F00", manual: "#009E73", other: "#999999"};
+  var METHOD = {llm: "#0072B2", rule_single: "#D55E00", superior_partial: "#F0E442", default_split: "#E69F00", manual: "#009E73", other: "#999999"};
   var drawn = false;
 
   function plain(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }

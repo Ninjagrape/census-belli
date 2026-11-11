@@ -11,11 +11,33 @@ would otherwise get it wrong. Session narratives go in
 Code comments cite "handover §9.3" (a file in `docs/handover/`) and
 "handover-log §16" (a file in `docs/handover-log/`).
 
-Last updated: 2026-11-11 (density weighting merged, overrides ov-0620..0632/0700..0704 added; see §000 "2026-11-11").
+Last updated: 2026-11-11 (late: §44 sole-commander code merged, gold eval done, floor caveats; see §000 "2026-11-11 late").
 
 ## 000. 2026-10-29/30: corpus3 seed, overrides ov-0101..0104, crawl
 
-- **2026-11-11 (resume here; handover-log §43 sections 9-10).**
+- **2026-11-11 late (resume here; handover-log §44 sections 10-11).**
+  - main c0022ca+, not pushed. Merged: sole-commander prompt (034949d), gold set `tests/fixtures/gold/sole_commander/` (883c650, 51 sides, outcome-blind labels), §44 classify half + model half (842caef), reviewer fixes + `scripts/sole_commander_symmetry.py` (52f4253), Yellow Bayou / Ruspina floor caveat in `STATIC_DISCLOSURES` (791e72c), classify integration tests updated for the new request (3b6e244).
+  - **Verified:** unit 2907, ruff, mypy 171 (on the fix branch; 2895 on 842caef). Integration full suite on `general_war_it_scratch` at 52f4253: 388 passed, 4 failed, 17 skipped (22 min). 3 classify failures = the new sole-commander request (intended; tests fixed, `test_classify.py` + `test_reconcile.py` 73/73 after). 1 reconcile failure `test_running_reconcile_twice_with_the_same_seed_writes_the_same_estimates` (about 1% drift) did not reproduce in 4 runs, cause unexplained; watch it. Full suite not re-run after 3b6e244.
+  - BMR on the code: GO with changes, all fixed (§44 section 11). Gold eval: 50/51 acceptable, 1 cut (Blue Springs, text-right/history-wrong), recall 0/2; the prompt is very conservative. A3 gold check: no gap.
+  - **User decisions:** keep the prompt; batch next session (usage was 50-80%); historiography-reviewer audits EVERY `superior_not_directing` verdict before refit 8; refit 8 waits for the batch (one refit from classify).
+  - corpus3 has NOT had migration 0012 (`sole_commander_verdict`): apply `alembic upgrade head` on `general_war_corpus3` before classify (model/report loaders select the column and fail without it).
+  - Awaiting sign-off: `docs/handover-log/44-drafts/ov0701_0702_superior.yaml` (Chester Station / Swift Creek as superior verdict overrides).
+  - Cleanup: worktrees `agent-a304208d99626914f`, `agent-aa5852a29361f29bd`, `agent-a5e4b86c6eacf14c2`, `agent-a422a7ab021e2774f`, `agent-a702dec700126b5c1` merged, remove when convenient. Gold request/response files under `data/corpus3/llm_requests|llm_responses/gold_sole_commander_20261111*` (not imported into llm_calls; do not import).
+  - **Next, in order:** (1) Ask usage %. Apply migration 0012 to corpus3 (backup first), run classify with `GENERAL_WAR_DATA_ROOT=data/corpus3` (offline: exports the sole-commander requests and stops), `/process-llm-batch` (Sonnet chunks), import, re-run classify. (2) `python scripts/sole_commander_symmetry.py` (`--db`) must exit 0; if the gap fires, apply verdicts per (general, war) per A3. (3) historiography-reviewer audits every superior verdict; false cuts get `sole_commander_verdict: directed` overrides (user signs off), plus ov-0701/0702 decision. (4) Refit 8 from classify, then both reviewers (BMR watch list in §44 section 11).
+
+- **2026-11-11 second half (resume here; handover-log §44).**
+  - main f7ead45, not pushed. Merged: 9bd3128 wars matched by `war_name_key` (case, dash, whitespace, alias "Byzantine–Arab" -> "Arab–Byzantine") + `scripts/merge_duplicate_wars.py`; f7ead45 cavalry-only lone-branch figures promoted with no offset (`lone_branch_offset_branches: [infantry, irregular]`, counter `promoted_lone_branch_no_offset`), BMR GO, its 5 minors fixed.
+  - 98d595a: test-only fix, `test_method_none_writes_unit_aggregation_weights` now deletes the extra pooled run it commits (it made the gate runner and run-count assertions read the wrong run).
+  - **Verified on main:** unit 2841, ruff, mypy 170 (at f7ead45). Integration, full suite on scratch DB `general_war_it_scratch`: 390 passed, 2 failed, 17 skipped (17 min); both failures were the test above; after the fix `test_model.py` 16/16, `test_report.py` 13/13, `test_war_aggregation_migration.py` 2/2, `test_reconcile_load.py` 20/20. Full suite not re-run after 98d595a.
+  - Wars: **applied to corpus3** (user-approved): 113 -> 107 wars, 0 duplicate groups; survivors 27 (59 battles), 15 (12), 35 (15), 47 (35). No `wikidata_id` lost (nothing writes it).
+  - rule_single W < 1: **user approved option A with amendments A1-A7, `w_sup` 0.25** (§44 sections 7-8). Not started: gold set, prompt, batch, code.
+  - Cavalry mis-scoped sides: **ov-0705 (Vosges Roman side 25,000-30,000 engaged) and ov-0706 (Utica Caesarians 10,000 engaged) approved and in `config/overrides.yaml`** (loads 501). Yellow Bayou ("4,500 plus cavalry") and Ruspina (11,200 cavalry + "many infantrymen"): **user accepts the current figures as floors**, no code change; list both as floors in the published caveats.
+  - Refit 8 watch: `promoted_lone_branch_sides` / `d_lone_branch.n_sides` drop by about 30 vs refit 7 (expected, cavalry).
+  - Secrets: a verification helper once leaked the DB URL into two temp logs; both deleted. Agents running pytest must redact `Engine(...)` reprs in any log.
+  - Cleanup: `agent-a3a0cbeee0f51c729` deleted. `agent-a512e2a4e3d0264a4` and `w-c3seed` untouched.
+  - **Next, in order:** (1) Add Yellow Bayou and Ruspina floor caveats to the report disclosures (small, with refit 8). (2) §44: hand-label ~40-side gold set (§44 section 5), write the sole-commander classify prompt, ask usage %, batch; Sonnet implements per §44 sections 3, 6 and amendments, BMR gate; outcome-symmetry check on the batch. (3) Re-run the full integration suite on the scratch DB. (4) Refit 8 with `GENERAL_WAR_DATA_ROOT=data/corpus3`, then both reviewers.
+
+- **2026-11-11 (first half; handover-log §43 sections 9-10).**
   - main cbb0a60, not pushed. DB access works (`DATABASE_URL` in Windows User env; agents swap DB name to `general_war_corpus3`).
   - Density measured on run 52: non-ACW p75 = 30.0 under `/(2w+1)`; user set `density_ref` 30.
   - User signed off and committed (35478b9): retypes ov-0620..0632 (Petersburg, Knoxville, Wilmington + 10 operation rows; Berlin, Gazala, Bulge, Kursk kept), ov-0700..0704 (Chester/Swift = `commander_link: none` on Beauregard). Overrides load 499. The review's "55 nested pairs" were not reproduced (6 by P361/partof); recall is low.

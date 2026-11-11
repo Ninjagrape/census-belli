@@ -59,7 +59,7 @@ _LOAD_SIDES = text(
 _LOAD_COMMANDERS = text(
     """
     SELECT side_id, general_id, attribution_weight, attribution_method,
-           CAST(command_role AS TEXT)
+           CAST(command_role AS TEXT), CAST(sole_commander_verdict AS TEXT)
     FROM battle_commanders
     ORDER BY bc_id
     """
@@ -123,13 +123,16 @@ def load_side_inputs(conn: Any) -> list[SideInput]:
         One :class:`SideInput` per ``battle_sides`` row, ordered by side id.
     """
     by_side: dict[int, list[CommanderInput]] = defaultdict(list)
-    for side_id, general_id, weight, method, role in conn.execute(_LOAD_COMMANDERS).fetchall():
+    for side_id, general_id, weight, method, role, verdict in conn.execute(
+        _LOAD_COMMANDERS
+    ).fetchall():
         by_side[int(side_id)].append(
             CommanderInput(
                 general_id=int(general_id),
                 attribution_weight=float("nan") if weight is None else float(weight),
                 attribution_method=_UNKNOWN_METHOD if method is None else str(method),
                 command_role=None if role is None else str(role),
+                sole_commander_verdict=None if verdict is None else str(verdict),
             )
         )
     return [

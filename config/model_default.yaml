@@ -31,8 +31,12 @@
 #   - Battles typed 'campaign' are excluded (counts.battles_campaign). 3+ side
 #     battles whose outcomes split cleanly into a winning and a losing camp are
 #     merged into two sides (counts.battles_merged_camps); others are excluded.
-#   - Attribution weights are fixed data (classify's), renormalised per side;
-#     the model does not learn them.
+#   - Attribution weights are fixed data (classify's), renormalised per side
+#     (a superior_partial side takes design.superior_weight instead); the model
+#     does not learn them.
+#   - mu_subordinate (the unnamed field commander under a superior_partial
+#     commander) is a third latent mean, N(0, mu_unknown_sd), kept apart from
+#     mu_unknown because those anonymous sides are obscure and defeat-heavy.
 
 # Prior hyperparameters (design section 10).
 priors:
@@ -81,6 +85,17 @@ design:
   # Separate water/air force slope: included naval + aerial battles needed.
   # Below this one slope serves every battle.
   min_battles_per_force_group: 10
+  # Named weight w_sup of a side whose only credited commander is a
+  # superior_partial one (a sole-listed theatre or department commander classify
+  # judged not to have directed the fight; handover-log 44). The design ignores
+  # the weight stored in battle_commanders and uses this, so the superior_*
+  # variants refit without a re-classify. 0.25 sits inside the classify
+  # few-shot calibration (Octavian 0.15, Batu 0.35, Eurybiades 0.4); 0 and 0.5
+  # bracket it. The remaining 1 - w_sup is a latent mu_subordinate share (prior
+  # sd mu_unknown_sd) for the unnamed field commander. Must be in [0, 1).
+  # Keep equal to params.superior_weight in agents/classify.yaml (a unit test
+  # asserts it).
+  superior_weight: 0.25
 
 sampler:
   # 1500 + 1500 per chain: the skill vector is non-centred, so ESS for the

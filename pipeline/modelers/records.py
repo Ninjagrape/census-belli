@@ -24,6 +24,8 @@ import numpy as np
 
 __all__ = [
     "DEFAULT_SPLIT",
+    "SOLE_VERDICT_UNCLEAR",
+    "SUPERIOR_PARTIAL",
     "FORCE_GROUP_LABELS",
     "WATER_AIR_TYPES",
     "DesignParams",
@@ -39,6 +41,14 @@ __all__ = [
 # attribution_method written by classify when it could only split a side's
 # credit evenly among co-commanders. Such a side says nothing about who won it.
 DEFAULT_SPLIT: Final[str] = "default_split"
+
+# attribution_method written by classify for a sole-listed commander judged to
+# be a superior who did not direct the fight (handover-log 44). The design
+# ignores the stored weight and credits him design_params.superior_weight.
+SUPERIOR_PARTIAL: Final[str] = "superior_partial"
+# battle_commanders.sole_commander_verdict of a rule_single row classify could
+# not decide; the superior_unclear_too variant treats these like superior_partial.
+SOLE_VERDICT_UNCLEAR: Final[str] = "unclear"
 
 KIND_NAMED: Final[int] = 0
 KIND_UNKNOWN: Final[int] = 1
@@ -65,12 +75,21 @@ class DesignParams:
             decisions instead of re-deciding them on fewer battles. None
             applies the threshold.
         water_air_group: The same override for the water/air force offset.
+        superior_weight: Named weight ``w_sup`` of a side whose only credited
+            commander is a ``superior_partial`` one; the remaining
+            ``1 - w_sup`` is a latent ``mu_subordinate`` share. 0 turns such a
+            side into a wholly latent one (handover-log 44, A5).
+        unclear_as_superior: Also treat a ``rule_single`` row whose
+            ``sole_commander_verdict`` is ``unclear`` as ``superior_partial``
+            (the ``superior_unclear_too`` variant).
     """
 
     min_defender_battles: int = 10
     min_battles_per_force_group: int = 10
     defender_term: bool | None = None
     water_air_group: bool | None = None
+    superior_weight: float = 0.25
+    unclear_as_superior: bool = False
 
 
 @dataclass(frozen=True)
@@ -81,15 +100,19 @@ class CommanderInput:
         general_id: ``generals.general_id``.
         attribution_weight: The weight classify wrote; renormalised per side.
         attribution_method: ``rule_single``, ``rule_roles``, ``llm``,
-            ``manual`` or ``default_split``.
+            ``manual``, ``default_split`` or ``superior_partial``.
         command_role: ``battle_commanders.command_role`` text, or None when
             the loader did not read it.
+        sole_commander_verdict: ``directed``, ``unclear``,
+            ``superior_not_directing`` or None (not a classified sole
+            commander, or the column was not read).
     """
 
     general_id: int
     attribution_weight: float
     attribution_method: str
     command_role: str | None = None
+    sole_commander_verdict: str | None = None
 
 
 @dataclass(frozen=True)
@@ -141,6 +164,14 @@ class ModelCounts:
     sides_named: int = 0
     sides_unknown: int = 0
     sides_unattributed: int = 0
+    # Included sides credited only to one superior_partial commander, and
+    # those that became wholly latent (mu_subordinate) because
+    # superior_weight is 0. generals_superior_only counts generals whose every
+    # credited entry is a superior_partial one: they stay in the replacement
+    # population with near-prior skills (handover-log 44, finding 6).
+    sides_superior_partial: int = 0
+    sides_subordinate_latent: int = 0
+    generals_superior_only: int = 0
     # Over every input side, before exclusions: the denominators of the
     # exclusion_concentration gate.
     sides_multi_commander_all: int = 0
@@ -205,6 +236,9 @@ class ModelCounts:
             "sides_named": self.sides_named,
             "sides_unknown": self.sides_unknown,
             "sides_unattributed": self.sides_unattributed,
+            "sides_superior_partial": self.sides_superior_partial,
+            "sides_subordinate_latent": self.sides_subordinate_latent,
+            "generals_superior_only": self.generals_superior_only,
             "sides_multi_commander_all": self.sides_multi_commander_all,
             "sides_default_split_all": self.sides_default_split_all,
             "max_weight_deviation": self.max_weight_deviation,
@@ -238,6 +272,8 @@ class ModelDesign:
             ``mu_unknown`` latent: 1 for an unknown side, the unnamed members'
             troop share for a merged camp, else 0.
         side_unattributed_share: The same for ``mu_unattributed``.
+        side_subordinate_share: The same for ``mu_subordinate``: the
+            ``1 - w_sup`` of a superior-only side, or 1 when ``w_sup`` is 0.
         side_members: Raw ``side_id`` s behind each side index. One entry for
             an ordinary side, several for a camp merged from a 3+ side battle.
         year: Battle year (float, NaN when undated).
@@ -251,7 +287,9 @@ class ModelDesign:
             ``cmd_side``), for the ``rule_single`` aggregation scale.
         war_id: ``battles.war_id`` per battle, -1 when the battle has no war.
         cmd_weight: Weight per commander entry. Sums to one on an ordinary
-            named side and to the named share of a merged camp.
+            named side, to ``superior_weight`` on a superior-only side and to
+            the named share of a merged camp; the rest of each score is the
+            latent shares.
         general_ids: Sorted ids of generals credited on at least one named
             side of an included battle.
         n_included_battles: Included battles in which each general is credited.
@@ -281,6 +319,7 @@ class ModelDesign:
     side_kind: np.ndarray
     side_unknown_share: np.ndarray
     side_unattributed_share: np.ndarray
+    side_subordinate_share: np.ndarray
     side_sign: np.ndarray
     cmd_side: np.ndarray
     cmd_general: np.ndarray
@@ -312,7 +351,14 @@ class ModelDesign:
     @property
     def latent_sides(self) -> np.ndarray:
         """Side indices whose score has an anonymous latent component."""
-        return np.flatnonzero(self.side_unknown_share + self.side_unattributed_share > 0)
+        return np.flatnonzero(self.latent_share > 0)
+
+    @property
+    def latent_share(self) -> np.ndarray:
+        """Total latent share per side (unknown + unattributed + subordinate)."""
+        return np.asarray(
+            self.side_unknown_share + self.side_unattributed_share + self.side_subordinate_share
+        )
 
     def commander_padded(self) -> tuple[np.ndarray, np.ndarray]:
         """Commander entries as dense ``(n_sides, K)`` index and weight arrays.

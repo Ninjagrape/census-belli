@@ -1,0 +1,22 @@
+# DRAFT, not applied. Sides flagged by the lone-branch list (refit7) as mis-scoped.
+# Two entries drafted. Yellow Bayou and Ruspina have no total in their articles and
+# are left out pending a decision (see the file's report notes). Set reviewed.by
+# to a real reviewer before moving these into config/overrides.yaml.
+version: 1
+entries:
+  - id: ov-0705
+    kind: troop_strength
+    target: {battle: Battle_of_Vosges_58_BC-9279a2f8fd, side: "Roman Republic"}
+    value: {low: 25000, high: 30000}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Vosges' (58 BC), infobox strength1 ('25,000-30,000 (6 legions with cavalry and auxiliaries)', citing Delbrück 1980, The Barbarian Invasions, p. 46)"
+    note: "The article gives one range for the Roman army, covering six legions with cavalry and auxiliaries. The parser split it into a cavalry 25,000 (lower bound) and a cavalry 30,000 (upper bound), so reconcile read the cavalry branch as the whole and summed to about 36,935. The range is the side total. The strength is cited to a modern author (Delbrück), not an ancient one."
+    reviewed: {by: pending, "on": 2026-11-11}
+  - id: ov-0706
+    kind: troop_strength
+    target: {battle: Battle_of_Utica_49_BC-aea42cb31e, side: Caesarians}
+    value: {point: 10000}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Utica' (49 BC), infobox strength1 ('10,000+ (2 legions + 500 Gallic cavalry)'); body: two legions and 500 cavalry embarked at Lilybaeum (Holmes pp. 95-96; Holland p. 318)"
+    note: "The infobox total is 10,000+ and the 500 Gallic cavalry are part of it, not a separate force. The parser stored the 10,000 as a cavalry row and the 500 as a second cavalry row, so the lone-branch rule promoted the 500. Point 10,000 is a floor (the '+' is in the source). No ancient author is named for the strength figure; the body's troop numbers are from modern secondary sources."
+    reviewed: {by: pending, "on": 2026-11-11}

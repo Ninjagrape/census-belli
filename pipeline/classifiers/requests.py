@@ -29,16 +29,20 @@ from typing import Any, Final
 
 from pipeline.classifiers.records import CommanderRow, SideGroup
 from pipeline.classifiers.roles import COMMAND_ROLE_RESPONSE_SCHEMA
+from pipeline.classifiers.sole_commander import SOLE_COMMANDER_RESPONSE_SCHEMA
 from pipeline.llm.base import LLMRequest
 
 __all__ = [
     "build_role_request",
+    "build_sole_commander_request",
     "format_year",
     "select_excerpt",
 ]
 
 _SCHEMA_NAME: Final[str] = "command_role"
+_SOLE_SCHEMA_NAME: Final[str] = "sole_commander"
 _DEFAULT_MAX_TOKENS: Final[int] = 4096
+_SOLE_MAX_TOKENS: Final[int] = 1024
 
 _SURNAME_RE: Final = re.compile(r"[^\w'-]+", re.UNICODE)
 
@@ -241,5 +245,59 @@ def build_role_request(side: SideGroup, article_excerpt: str, spec: dict[str, An
         schema_name=_SCHEMA_NAME,
         max_tokens=max_tokens,
         temperature=temperature,
+        metadata={"battle_id": side.battle_id, "side_id": side.side_id},
+    )
+
+
+def build_sole_commander_request(
+    side: SideGroup, article_excerpt: str, spec: dict[str, Any]
+) -> LLMRequest:
+    """Build the sole-commander request for one single-commander side.
+
+    Args:
+        side: A side with exactly one listed commander.
+        article_excerpt: The article text to include, from :func:`select_excerpt`.
+        spec: The loaded ``agents/classify.yaml``, read for
+            ``sole_commander_prompt`` and ``params.sole_commander_max_tokens``.
+
+    Returns:
+        A request ready for the offline provider or a live service.
+
+    Raises:
+        ValueError: If the side does not have exactly one commander, or the
+            spec defines no ``sole_commander_prompt.system`` or ``.user_template``.
+    """
+    if len(side.commanders) != 1:
+        raise ValueError(
+            f"sole-commander request needs a one-commander side, side {side.side_id} "
+            f"has {len(side.commanders)}"
+        )
+    prompt = spec.get("sole_commander_prompt") or {}
+    system = prompt.get("system")
+    template = prompt.get("user_template")
+    if not system or not template:
+        raise ValueError(
+            "agents/classify.yaml must define sole_commander_prompt.system and "
+            "sole_commander_prompt.user_template"
+        )
+
+    user = str(template).format(
+        battle_name=side.battle_name,
+        date=format_year(side.year_astronomical),
+        side_label=side.side_label,
+        commander_name=side.commanders[0].name,
+        unresolved_formatted=_format_unresolved(side.unresolved_count),
+        role_evidence_formatted=_format_role_evidence(side.commanders),
+        article_excerpt=article_excerpt,
+    )
+
+    params = spec.get("params") or {}
+    return LLMRequest(
+        system=str(system),
+        user=user,
+        json_schema=SOLE_COMMANDER_RESPONSE_SCHEMA,
+        schema_name=_SOLE_SCHEMA_NAME,
+        max_tokens=int(params.get("sole_commander_max_tokens", _SOLE_MAX_TOKENS)),
+        temperature=params.get("llm_temperature"),
         metadata={"battle_id": side.battle_id, "side_id": side.side_id},
     )

@@ -27,6 +27,7 @@ __all__ = [
     "COMMAND_ROLES",
     "MISSINGNESS_CLASSES",
     "NO_ESTIMATE_NOTE_PREFIX",
+    "SOLE_COMMANDER_VERDICTS",
     "UNLOGGED_TROOP_TOTAL_NOTE",
     "BattleTypeDecision",
     "ClassifyCounts",
@@ -49,6 +50,13 @@ COMMAND_ROLES: Final[tuple[str, ...]] = (
     "subordinate",
     "nominal",
     "unknown",
+)
+
+# battle_commanders.sole_commander_verdict (handover-log 44). NULL is "not asked".
+SOLE_COMMANDER_VERDICTS: Final[tuple[str, ...]] = (
+    "directed",
+    "unclear",
+    "superior_not_directing",
 )
 
 # The note classify's log_unlogged_troop_totals writes on a troop_total gap it
@@ -213,13 +221,17 @@ class RoleDecision:
             credit. Every side's weights are built to sum to 1.0 (see the
             quality gate in agents/classify.yaml).
         attribution_method: How the decision was reached: 'rule_single',
-            'rule_roles', 'default_split', or 'llm'.
+            'rule_roles', 'default_split', 'llm', 'manual' or 'superior_partial'.
         confidence: 0..1.
         needs_review: True when a human should look at this row before it
             is trusted -- every 'default_split' decision, plus anything the
             LLM step could not resolve cleanly.
         reason: One line explaining the decision, for the review queue and
             for ``role_evidence``.
+        reports_to_bc_id: The superior's ``bc_id`` on the same side, or None.
+        sole_commander_verdict: The sole-commander question's answer (a member
+            of ``SOLE_COMMANDER_VERDICTS``), or None when it was not asked or
+            went unanswered.
     """
 
     bc_id: int
@@ -231,9 +243,14 @@ class RoleDecision:
     needs_review: bool
     reason: str = ""
     reports_to_bc_id: int | None = None
+    sole_commander_verdict: str | None = None
 
     def __post_init__(self) -> None:
         _check_enum(self.command_role, COMMAND_ROLES, "command_role")
+        if self.sole_commander_verdict is not None:
+            _check_enum(
+                self.sole_commander_verdict, SOLE_COMMANDER_VERDICTS, "sole_commander_verdict"
+            )
 
 
 @dataclass(frozen=True)
@@ -346,6 +363,11 @@ class ClassifyCounts:
         self.llm_classified = 0
         self.llm_calls = 0
         self.needs_review = 0
+        self.sole_commander_directed = 0
+        self.sole_commander_unclear = 0
+        self.sole_commander_superior = 0
+        self.sole_commander_unanswered = 0
+        self.sole_commander_downgraded = 0
         self.battles_typed = 0
         self.battle_type_naval = 0
         self.battle_type_siege = 0
@@ -379,6 +401,11 @@ class ClassifyCounts:
             "llm_classified": self.llm_classified,
             "llm_calls": self.llm_calls,
             "needs_review": self.needs_review,
+            "sole_commander_directed": self.sole_commander_directed,
+            "sole_commander_unclear": self.sole_commander_unclear,
+            "sole_commander_superior": self.sole_commander_superior,
+            "sole_commander_unanswered": self.sole_commander_unanswered,
+            "sole_commander_downgraded": self.sole_commander_downgraded,
             "battles_typed": self.battles_typed,
             "battle_type_naval": self.battle_type_naval,
             "battle_type_siege": self.battle_type_siege,

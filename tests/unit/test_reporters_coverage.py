@@ -10,12 +10,13 @@ from pipeline.reporters.coverage import (
     CoverageStats,
     EraCount,
     FameBin,
+    SoleCommanderEra,
     TroopEra,
     _empty_spans,
     era_label,
     with_component_counts,
 )
-from pipeline.reporters.disclosures import coverage_disclosures
+from pipeline.reporters.disclosures import STATIC_DISCLOSURES, coverage_disclosures
 from pipeline.reporters.manifest import disclosures_match_db_gate
 from pipeline.reporters.records import RubinInfo
 from pipeline.reporters.tables import split_generals
@@ -78,6 +79,7 @@ def test_an_empty_stats_object_yields_no_sentences_and_logs_each_omission() -> N
     omitted = {entry["item"] for entry in logs if entry["event"] == "report_disclosure_omitted"}
     assert omitted == {
         "rule_single",
+        "sole_commander",
         "components",
         "passage_pass",
         "corpus_shape",
@@ -245,3 +247,24 @@ def test_report_eras_are_a_named_constant_distinct_from_the_reconcile_bins() -> 
     from pipeline.reporters.coverage import REPORT_ERAS
 
     assert [start for start, _ in REPORT_ERAS] == [500, 1500, 1789, 1816, 1914]
+
+
+def test_sole_commander_sentence_gives_verdict_counts_and_the_zero_weight_caveat() -> None:
+    stats = replace(
+        FULL,
+        sole_commander_eras=(SoleCommanderEra("later nineteenth century", 30, 8, 12, 0),),
+        superior_only_generals=3,
+    )
+    text = _joined(stats)
+
+    assert "later nineteenth century: 30 directed, 8 unclear, 12 superior_partial" in text
+    assert "3 generals are credited only through superior_partial" in text
+    assert "superior_zero" in text and "battle set and the replacement population" in text
+
+
+def test_floor_caveat_names_both_battles_and_their_uncounted_forces() -> None:
+    caveat = next(s for s in STATIC_DISCLOSURES if "Yellow Bayou" in s)
+
+    assert "Yellow Bayou (1864)" in caveat and "Ruspina (46 BC)" in caveat
+    assert "cavalry at Yellow Bayou, infantry at Ruspina" in caveat
+    assert "are floors" in caveat

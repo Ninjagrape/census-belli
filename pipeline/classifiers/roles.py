@@ -354,6 +354,18 @@ def _is_top_rank_exempt(decision: RoleDecision) -> bool:
     return decision.command_role == "unknown" and decision.attribution_weight == 0.0
 
 
+def _is_superior_partial_side(decisions: Sequence[RoleDecision]) -> bool:
+    """Whether the side is one ``superior_partial`` row, or has it as its only positive row.
+
+    A lone row is detected by method alone, so an override that set its weight
+    to 0 still passes validate_side instead of failing the weights-sum check.
+    """
+    if len(decisions) == 1:
+        return decisions[0].attribution_method == "superior_partial"
+    positive = [d for d in decisions if d.attribution_weight > 0.0]
+    return len(positive) == 1 and positive[0].attribution_method == "superior_partial"
+
+
 def validate_side(decisions: Sequence[RoleDecision]) -> str | None:
     """Check that one side's decisions form a coherent hierarchy.
 
@@ -362,7 +374,9 @@ def validate_side(decisions: Sequence[RoleDecision]) -> str | None:
 
     Returns:
         None when valid, otherwise a one-line description of the first
-        problem. Rules: weights sum to 1 within 1e-6; at least one rank-0
+        problem. Rules: weights sum to 1 within 1e-6 (a side whose only
+        positive-weight row has method ``superior_partial`` instead sums to
+        that weight, 0 <= w < 1); at least one rank-0
         row, and exactly one unless every rank-0 row is a field commander
         (co-command) or a 'default_split' unknown (co-equal unknowns);
         ``reports_to_bc_id`` names another commander on this side and the
@@ -370,7 +384,12 @@ def validate_side(decisions: Sequence[RoleDecision]) -> str | None:
         counting rank-0 rows.
     """
     total = sum(d.attribution_weight for d in decisions)
-    if abs(total - 1.0) > _WEIGHT_SUM_TOLERANCE:
+    if _is_superior_partial_side(decisions):
+        # The remainder is the unnamed field commander's share, modelled as a
+        # latent component (handover-log 44), so the named weight sits below 1.
+        if not 0.0 <= total < 1.0:
+            return f"superior_partial weight {total:.6f} is not in [0, 1)"
+    elif abs(total - 1.0) > _WEIGHT_SUM_TOLERANCE:
         return f"weights sum to {total:.6f}, not 1"
 
     top = [d for d in decisions if d.hierarchy_rank == 0 and not _is_top_rank_exempt(d)]

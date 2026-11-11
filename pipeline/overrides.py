@@ -36,10 +36,19 @@ kind                    stage     target keys                value
                                                              weight, reports_to}
 ======================  ========  =========================  ================================
 
+An ``attribution`` item on a one-commander side may carry an optional
+``sole_commander_verdict`` (``directed``, ``unclear`` or
+``superior_not_directing``); the last stores the entry's weight (< 1) with
+method ``superior_partial``, the others keep method ``manual``.
+
 ``battle`` is ``battles.source_slug``, ``side`` is ``battle_sides.side_label``,
 ``mention`` is the commander name as the extract stage wrote it, and a
 ``general`` key is a Wikidata Q-id or a corpus-local ``canonical_name``.
-Targets are never database ids. Enum members are read from
+An ``attribution`` item on a one-commander side may carry
+``sole_commander_verdict`` (``directed``, ``unclear`` or
+``superior_not_directing``); ``superior_not_directing`` stores the entry's
+weight (< 1) with method ``superior_partial``, the others keep method
+``manual``. Targets are never database ids. Enum members are read from
 ``config/schema.sql``, the single source of truth.
 
 Every violation raises :class:`OverrideError` naming the entry id, at load
@@ -78,7 +87,8 @@ Public API:
 * :class:`OverrideEntry`: ``id, kind, stage, target, value, source, note,
   reviewed_by, reviewed_on``. ``target`` is a read-only mapping of str to str;
   ``value`` is the normalised value (for ``attribution`` every item carries
-  all five keys, ``reports_to`` being None when absent). Entries compare and
+  all six keys, ``reports_to`` and ``sole_commander_verdict`` being None when
+  absent). Entries compare and
   hash by identity.
 * :class:`OverrideReport`: per stage run, call ``applied(entry)`` or
   ``unmatched(entry, reason)`` for every entry of the stage, then
@@ -165,7 +175,10 @@ _ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^ov-\d{4}$")
 _QID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^Q[1-9]\d*$")
 _SCHEMA_PATH: Final[Path] = Path(__file__).resolve().parents[1] / "config" / "schema.sql"
 _ATTRIBUTION_KEYS: Final[frozenset[str]] = frozenset(
-    {"general", "role", "rank", "weight", "reports_to"}
+    {"general", "role", "rank", "weight", "reports_to", "sole_commander_verdict"}
+)
+_SOLE_COMMANDER_VERDICTS: Final[frozenset[str]] = frozenset(
+    {"directed", "unclear", "superior_not_directing"}
 )
 _DATE_VALUE_KEYS: Final[frozenset[str]] = frozenset({"start", "end", "precision"})
 _MIN_OUTCOME_SIDES: Final[int] = 2
@@ -459,12 +472,16 @@ def _validate_attribution_item(label: str, index: int, item: Any) -> dict[str, A
     reports_to = item.get("reports_to")
     if reports_to is not None:
         reports_to = _general_key(label, f"{where}.reports_to", reports_to)
+    verdict = item.get("sole_commander_verdict")
+    if verdict is not None and verdict not in _SOLE_COMMANDER_VERDICTS:
+        raise _fail(label, f"{where}.sole_commander_verdict {verdict!r} is not a verdict")
     return {
         "general": _general_key(label, f"{where}.general", item["general"]),
         "role": item["role"],
         "rank": rank,
         "weight": float(weight),
         "reports_to": reports_to,
+        "sole_commander_verdict": verdict,
     }
 
 
@@ -472,6 +489,8 @@ def _validate_attribution(label: str, raw: Any) -> list[dict[str, Any]]:
     if not isinstance(raw, list) or not raw:
         raise _fail(label, "value must be a non-empty list")
     items = [_validate_attribution_item(label, i, item) for i, item in enumerate(raw)]
+    if len(items) > 1 and any(item["sole_commander_verdict"] for item in items):
+        raise _fail(label, "sole_commander_verdict is only valid on a one-commander side")
     generals = [_norm_general(item["general"]) for item in items]
     if len(set(generals)) != len(generals):
         raise _fail(label, "a general appears twice in value")

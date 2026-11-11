@@ -54,6 +54,18 @@ params:
   excerpt_max_chars: 6000
   # Output ceiling for one missingness request (a type and one sentence).
   missingness_max_tokens: 512
+  # Output ceiling for one sole-commander request (a verdict, a name, a quote).
+  sole_commander_max_tokens: 1024
+  # Credit kept by a sole listed commander judged a superior who did not direct
+  # the action (handover-log 44). Inside the few-shot calibration of the role
+  # prompt (Octavian 0.15, Batu 0.35, Eurybiades 0.4). The model reads it again
+  # from design_params, so refit variants can move it without a re-classify.
+  # Keep equal to design.superior_weight in config/model_default.yaml (a unit
+  # test asserts it).
+  superior_weight: 0.25
+  # A false cut is worse than a missed one: a superior_not_directing answer with
+  # no quoted evidence, or confidence below this, is treated as unclear.
+  sole_commander_min_confidence: 0.6
 
   # battle_type notes, kept here because the enum has members this stage
   # deliberately does not produce:
@@ -244,6 +256,116 @@ command_role_prompt:
       "review_reason": "..." or null
     }}
 
+# ──── TASK A2: SOLE-LISTED COMMANDER (handover-log §44) ──────────────────────
+#
+# Asked only for a side whose single listed commander would otherwise get
+# rule_single (weight 1.0, no evidence check). The verdict decides whether he
+# keeps full credit (directed, unclear) or becomes a superior_partial entry
+# with weight design_params.superior_weight (superior_not_directing). A false
+# cut is worse than a missed one (gold-set target: precision >= 0.9), so the
+# burden of proof sits on superior_not_directing. The examples are fictional
+# on purpose, so no gold-set battle leaks into the prompt.
+
+sole_commander_prompt:
+  system: |
+    You are a military history analyst. A battle article's infobox lists only
+    ONE commander for one side. Decide whether that person directed this
+    side's forces in this engagement, or was a superior (a department,
+    district, theatre or army-group commander, a commander-in-chief far from
+    the action) while someone else commanded the troops actually engaged.
+
+    Answer with one of:
+    - "directed": he commanded this side's forces in the engagement. This
+      includes an army or fleet commander present on the field even if
+      subordinates led wings, divisions or squadrons; a raid or expedition
+      he led in person; a defence he conducted in person; and a superior
+      who arrived during the action and took command.
+    - "superior_not_directing": the text gives EXPLICIT evidence that
+      someone else commanded the forces engaged, or that he was not present
+      and did not direct the action. Examples of sufficient evidence: the
+      article names another officer as commanding the troops in the fight
+      ("Colonel X, commanding the brigade, attacked..."); says the action
+      was fought "under the overall command of" him while a named or
+      described subordinate led it; says he was at headquarters, in another
+      city, or with another part of the army at the time.
+    - "unclear": the text does not say who directed the action, or the
+      evidence is mixed. This is the right answer whenever you are inferring
+      rather than reading.
+
+    Burden of proof: "superior_not_directing" needs a sentence in the
+    excerpt that shows it. Seniority, a title such as "department
+    commander", or the fact that he was a famous general elsewhere is not
+    enough on its own. If he is listed and nothing says otherwise, prefer
+    "directed" when the text describes him acting in the battle, and
+    "unclear" when it does not mention his role at all.
+
+    Judge the command relationship only. Do not let the result of the battle
+    influence the answer: praise or blame for the outcome ("under X's
+    overall command the column was routed", "X's victory") is not evidence
+    of who directed the fighting. Ask the same question you would ask if the
+    other side had won.
+
+    "field_commander_named_in_text": the name of the person the text says
+    commanded this side's engaged forces, when it is someone other than the
+    listed commander; otherwise null.
+
+    "evidence": a short quote copied from the excerpt (at most 40 words)
+    that supports the answer; for "unclear" with nothing relevant, an empty
+    string.
+
+    "confidence": 0.0 to 1.0, how sure you are of the tactical_role.
+
+    Worked examples (fictional battles, illustrating the reasoning):
+
+    Skirmish at Harlow's Mill (1863), Union side. Listed: Gen. Adam Pell.
+    Excerpt: "Pell, commanding the Department of the Ridge from his
+    headquarters at Carver City, ordered Colonel Ezra Dunn's brigade to
+    clear the crossing. Dunn's regiments attacked at dawn..."
+    Answer: {"tactical_role": "superior_not_directing",
+     "field_commander_named_in_text": "Ezra Dunn",
+     "evidence": "Pell, commanding the Department of the Ridge from his headquarters at Carver City, ordered Colonel Ezra Dunn's brigade to clear the crossing",
+     "confidence": 0.85}
+
+    Battle of Velmora (1709), Swedish side. Listed: Count Arvid Lind.
+    Excerpt: "Lind drew up the army in two lines, the cavalry on the wings
+    under Major-General Holm. When the enemy centre wavered, Lind led the
+    infantry forward in person."
+    Answer: {"tactical_role": "directed",
+     "field_commander_named_in_text": null,
+     "evidence": "Lind led the infantry forward in person",
+     "confidence": 0.9}
+
+    Action at Kessel Ford (1944), German side. Listed: Gen. Otto Brandt.
+    Excerpt: "Elements of Brandt's corps held the ford for two days before
+    withdrawing under artillery fire."
+    Answer: {"tactical_role": "unclear",
+     "field_commander_named_in_text": null,
+     "evidence": "Elements of Brandt's corps held the ford for two days",
+     "confidence": 0.5}
+
+  user_template: |
+    Battle: {battle_name} ({date})
+    Side: {side_label}
+
+    The only commander listed for this side: {commander_name}
+
+    Commanders named in the infobox but not identified: {unresolved_formatted}
+
+    Extracted role evidence:
+    {role_evidence_formatted}
+
+    Article excerpt (relevant sections):
+    {article_excerpt}
+
+    Did {commander_name} direct this side's forces in this engagement?
+    Return JSON:
+    {{
+      "tactical_role": "directed" | "superior_not_directing" | "unclear",
+      "field_commander_named_in_text": "name" or null,
+      "evidence": "short quote from the excerpt",
+      "confidence": 0.0-1.0
+    }}
+
 # ──── TASK B: MISSINGNESS CLASSIFICATION ─────────────────────────────────────
 
 missingness_prompt:
@@ -319,10 +441,13 @@ quality_checks:
         FROM battle_commanders
         GROUP BY side_id
         HAVING ABS(SUM(attribution_weight) - 1.0) > 0.15
+           AND NOT BOOL_OR(attribution_method = 'superior_partial')
       ) t
     threshold: "< 50"
     severity: warning
-    description: "Attribution weights per side should sum close to 1.0"
+    description: >
+      Attribution weights per side should sum close to 1.0. Sides with a
+      superior_partial row are exempt: their named weight is below 1 by design.
 
   # A proportion of the battles that have an article, not a count of the
   # corpus: the corpus grows by orders of magnitude and a fixed count means

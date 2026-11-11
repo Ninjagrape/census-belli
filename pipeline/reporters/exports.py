@@ -197,6 +197,7 @@ def _battle(b: BattleDetail) -> dict[str, Any]:
         "polity": b.polity,
         "side_outcome": b.side_outcome,
         "command_role": b.command_role,
+        "attribution_method": b.attribution_method,
         "attribution_weight": b.attribution_weight,
         "war_id": b.war_id,
         "war": b.war_name,

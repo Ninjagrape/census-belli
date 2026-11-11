@@ -1,0 +1,47 @@
+# Draft for sign-off, NOT applied. Replaces ov-0701 and ov-0702 (commander_link
+# none on Beauregard at Chester Station and Swift Creek).
+#
+# Why: with the link removed the side is unattributed. With these entries
+# Beauregard stays linked but is stored as a superior who did not direct the
+# action: theatre_commander, rank 0, weight 0.25, method superior_partial,
+# sole_commander_verdict superior_not_directing. The model (design half of §44)
+# gives the remainder to the latent subordinate component.
+#
+# To apply: delete ov-0701 and ov-0702 from config/overrides.yaml (a side
+# cannot be both unlinked and attributed; the resolve override would drop the
+# commander row first), then add the two entries below. Needs resolve to be
+# re-run so Beauregard is linked again. Keep the ids so the audit trail holds,
+# or use fresh ids; the loader accepts either.
+#
+# The weight 0.25 equals classify params.superior_weight. The model reads
+# design_params.superior_weight and ignores the stored value, so this number only
+# matters for the DB view and the classify gate.
+
+entries:
+  - id: ov-0701
+    kind: attribution
+    target: {battle: Battle_of_Chester_Station-b305215632, side: "CSA (Confederacy)"}
+    value:
+      - general: "P. G. T. Beauregard"
+        role: theatre_commander
+        rank: 0
+        weight: 0.25
+        reports_to: null
+        sole_commander_verdict: superior_not_directing
+    source: "Wikipedia, 'Battle of Chester Station', infobox"
+    note: "Beauregard was department commander; the Confederate force in the field was led by subordinates (Robert Ransom Jr., Bushrod Johnson) who are not in the corpus. Kept as a superior with partial credit instead of unlinked. Outcome indecisive."
+    reviewed: {by: lee, "on": 2026-11-11}
+
+  - id: ov-0702
+    kind: attribution
+    target: {battle: Battle_of_Swift_Creek-4a5858ddf4, side: "CSA (Confederacy)"}
+    value:
+      - general: "P. G. T. Beauregard"
+        role: theatre_commander
+        rank: 0
+        weight: 0.25
+        reports_to: null
+        sole_commander_verdict: superior_not_directing
+    source: "Wikipedia, 'Battle of Swift Creek', infobox"
+    note: "Beauregard was department commander; the Confederate force in the field was led by subordinates (Robert Ransom Jr., Bushrod Johnson) who are not in the corpus. Kept as a superior with partial credit instead of unlinked. Outcome indecisive."
+    reviewed: {by: lee, "on": 2026-11-11}

@@ -67,7 +67,8 @@ _UPDATE_ROLE = text(
         reports_to_bc_id   = :reports_to_bc_id,
         attribution_weight = :attribution_weight,
         attribution_method = :attribution_method,
-        confidence         = :confidence
+        confidence         = :confidence,
+        sole_commander_verdict = :sole_commander_verdict
     WHERE bc_id = :bc_id
     """
 )
@@ -244,6 +245,7 @@ def write_role_decisions(conn: Any, decisions: list[RoleDecision]) -> int:
                 "attribution_weight": decision.attribution_weight,
                 "attribution_method": decision.attribution_method,
                 "confidence": decision.confidence,
+                "sole_commander_verdict": decision.sole_commander_verdict,
             },
         )
     return len(decisions)

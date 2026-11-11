@@ -5,9 +5,10 @@ Per draw ``t``:
 1. ``s_rep[t]`` is the ``replacement_percentile`` quantile of the draw's
    skills over the credited generals.
 2. For every side, ``E_model`` is its expected score (``P(win) + 0.5 P(indecisive)``)
-   at the fitted ``S_side[t]``; ``E_rep`` is the same with the side's whole
-   score replaced by ``s_rep[t]`` (weights sum to one, so a replacement side
-   has ``S = s_rep``), opponent, forces (each battle's own group slope) and
+   at the fitted ``S_side[t]``; ``E_rep`` is the same with the side's named
+   part replaced by ``W s_rep[t]`` (``W`` is the named weight: 1 on an ordinary
+   side, so a replacement side has ``S = s_rep``; ``w_sup`` on a
+   ``superior_partial`` side), opponent, forces (each battle's own group slope) and
    defender term unchanged. The defender term is part of the side's context,
    not its skill: WAR keeps the side's attacking or defending posture and
    neither credits nor discounts it. A merged camp with an unnamed share
@@ -17,8 +18,11 @@ Per draw ``t``:
    ``y - E_rep`` with ``y`` the 0 / 0.5 / 1 score.
 4. Commander ``i``'s contribution is ``w_i / W`` times the side's value, so a
    side's contributions sum exactly to its value; ``W`` is 1 on an ordinary
-   side and the named share on a merged camp, so the unnamed part is credited
-   to nobody.
+   side, ``w_sup`` on a superior-only side and the named share on a merged
+   camp, so the unnamed part is credited to nobody. On a superior-only side
+   the one commander takes the whole side value, attenuated once through the
+   score (the value is the effect of ``w_sup (skill - s_rep)``). Realised
+   contributions sum to ``W * luck + xwar_side``, not ``y - E_rep``.
 
 All of this works in the sampler's own frame (raw, uncentred skills and the
 raw ``S`` of latent sides): centring skills but not the latent sides' scores

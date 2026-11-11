@@ -164,6 +164,9 @@ class ModelParams:
                         "min_battles_per_force_group", defaults_design.min_battles_per_force_group
                     )
                 ),
+                superior_weight=_superior_weight(
+                    design.get("superior_weight", defaults_design.superior_weight)
+                ),
             ),
             sampler=SamplerSettings(
                 draws=int(sampler.get("draws", defaults.draws)),
@@ -198,6 +201,14 @@ class ModelParams:
             aggregation=AggregationConfig.from_mapping(merged.get("war_aggregation")),
             raw=dict(merged),
         )
+
+
+def _superior_weight(raw: Any) -> float:
+    """Validate ``design.superior_weight``: 0 <= w < 1 (1 would be an ordinary side)."""
+    value = float(raw)
+    if not 0.0 <= value < 1.0:
+        raise ValueError(f"design.superior_weight must be in [0, 1), got {value}")
+    return value
 
 
 def _merge(base: dict[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:

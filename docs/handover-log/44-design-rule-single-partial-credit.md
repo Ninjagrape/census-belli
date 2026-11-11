@@ -1,0 +1,292 @@
+# §44. Design: partial credit for sole-listed superiors (rule_single W < 1)
+
+Status: **design brief, for bayesian-model-reviewer, then the user.** No
+prompt change, LLM batch or code until both have signed off (§43 section 10).
+Also in this section: the wars de-duplication (section 9).
+
+## 1. Problem
+
+`classify_side_roles` (pipeline/classifiers/roles.py ~420) gives a side's only
+listed commander `field_commander`, weight 1.0, method `rule_single`, with no
+evidence check. When the sole listed name is a department or theatre commander
+above an unnamed field commander (Beauregard at Charleston and Bermuda Hundred
+actions, Burnside at Fort Sanders), he takes the whole side's credit. §41/§42:
+72-94% of Forrest/Beauregard/Burnside xWAR is rule_single; 74% of the ACW
+top-50 xWAR is rule_single against 53% elsewhere; about 1,000+ rule_single
+sides in corpus3. `rule_single_half` (a blanket x0.5 on the aggregation weight)
+is a sensitivity variant, not a fix: it also halves Hannibal at Cannae.
+
+Today a sole commander cannot be cut below 1: `validate_side` requires weights
+summing to 1 and `_classify_side` (pipeline/modelers/design.py ~198)
+renormalises every named side to 1. Only merged camps carry a named share
+W < 1, the rest a latent component.
+
+## 2. Options
+
+| | What it does | Model change | Skill estimate | WAR |
+|---|---|---|---|---|
+| A (recommended) | Superior-only side: named weight `w_sup`, remainder `1 - w_sup` a latent share | yes, small (reuse the camp path) | outcome informs his skill with leverage `w_sup` | attenuated through the score, credited to him alone |
+| B | Post-hoc only: aggregation weight x `w_sup` on those entries (like `rule_single_half`, but targeted) | none | full leverage: his skill absorbs an outcome he did not direct | scaled linearly |
+| C | Superior-only side becomes unattributed (W = 0) | none (method maps to the existing unattributed kind) | no information | none |
+
+C is A with `w_sup = 0`, so A's implementation covers C as a variant. B is
+the cheapest but leaves the likelihood wrong: the battle still moves his skill
+as if he commanded it, and that skill then feeds every other battle's WAR.
+A puts the correction where the error is.
+
+## 3. Design A
+
+**3.1 Classify (data).** Route only sides that `classify_side_roles` would
+mark `rule_single` to the classify LLM (Sonnet, `command_role_prompt`
+extended, or a new `sole_commander_prompt` in agents/classify.yaml) with one
+narrow question about the listed commander. JSON output:
+
+```json
+{"tactical_role": "directed" | "superior_not_directing" | "unclear",
+ "field_commander_named_in_text": "<name or null>",
+ "evidence": "<short quote from the article>",
+ "confidence": 0.0}
+```
+
+Asymmetric burden: `superior_not_directing` needs explicit textual evidence
+that someone else commanded on the field or that he was absent (department,
+theatre or army-group commander, "under the overall command of"). An army
+commander present on the field is `directed`. No evidence either way is
+`unclear`.
+
+Mapping to `battle_commanders`:
+- `directed`: weight 1.0, method `rule_single` (unchanged).
+- `unclear`: weight 1.0, method `rule_single_unclear` (so variants can target it).
+- `superior_not_directing`: the existing superior `command_role` value (check
+  the vocabulary in agents/classify.yaml), weight `w_sup`, method
+  `superior_partial`.
+
+`validate_side` gains one exemption: a side whose only positive-weight row has
+method `superior_partial` may sum to `w_sup` (0 <= w_sup < 1). Every other side
+keeps the sum-to-1 rule. Overrides (`config/overrides.yaml`) can set the
+category by hand; ov-0701/0702 (Chester Station, Swift Creek, currently
+`commander_link: none`) become `superior_partial` entries once this lands.
+
+The weight stored is the classify default `w_sup`; the model reads it as data
+(CLAUDE.md: weights are fixed data). Variants change it in the design, not in
+the DB (3.3).
+
+**3.2 Model design.** In `_classify_side`: if the side's positive-weight rows
+are exactly one commander with method `superior_partial`, return
+`_ResolvedSide(KIND_NAMED, ((gid, w_sup),), deviation=0,
+latent share 1 - w_sup, methods=("superior_partial",))` instead of
+renormalising. With `w_sup = 0` it returns the latent kind with share 1.
+Everything downstream already handles a named side with a latent share,
+because merged camps produce exactly this shape:
+
+- model.py: `S = w_sup skill_g + (1 - w_sup)(mu_r + sigma_skill z_side)`,
+  `z_side` one per such side (about +1,000 latent sides).
+- war.py: `S_rep = S - w_sup skill_g + w_sup s_rep`, so the side value is the
+  effect of `w_sup (skill_g - s_rep)` on the expected score; the commander's
+  contribution is `w_i / W = 1` times that value. Credit is attenuated once,
+  through the score; no second multiplication.
+- Camps: a `superior_partial` member contributes `share * w_sup` named and
+  `share * (1 - w_sup)` latent. `_merge_camp` today adds latent share only for
+  wholly unknown/unattributed members, so it must also add a named member's
+  own latent share times its camp share.
+- Aggregation (§43): `a_e` multiplies the entry as before; `rule_single_scale`
+  applies to `rule_single` only, not `superior_partial`.
+
+**3.3 Config and variants.** `w_sup` lives in the model config (design params,
+`config/model_default.yaml`) as well as classify, so refit variants can move
+it without a re-classify: the design overrides the stored weight of
+`superior_partial` rows with `design_params.superior_weight`. Default 0.25.
+Variants: `superior_zero` (C, w = 0), `superior_half` (0.5),
+`superior_unclear_too` (`rule_single_unclear` also gets `w_sup`).
+
+**3.4 Report and gates.** Disclose counts by method (directed / unclear /
+superior_partial) per era; new `ModelCounts.sides_superior_partial`; the
+explorer shows the method on each entry. The coverage gate's credited-sides
+recount (§40) must count a `superior_partial` side as credited.
+
+## 4. Questions for the reviewer
+
+1. Which latent mean for the remainder: `mu_unattributed` (shared with
+   default-split sides, whose named-but-unweighted generals are a different
+   population), `mu_unknown` (anonymous commanders: closest to an unnamed
+   subordinate), or a new `mu_subordinate`? Recommendation: `mu_unknown`,
+   with `mu_subordinate` only if the reviewer sees a reason not to share.
+2. `w_sup = 0.25`: defensible default? A superior who planned the operation
+   gets some credit; 0 and 0.5 bracket it as variants.
+3. About 1,000 extra `z_side` parameters scaled by `0.75 sigma_skill`: any
+   sampling concern (funnel, nutpie step size) beyond the camps' existing ones?
+4. Is the asymmetric burden (default `directed` without evidence) the right
+   prior, given §42 found the bias concentrated in ACW sub-actions? The
+   alternative routes `unclear` to `w_sup` by default.
+5. Selection: the classifier sees the article text, which reflects the
+   outcome. Does that leak outcome into the weight more than the camp shares
+   already do (design.py docstring rule 4 disclosure)?
+6. Does B remain worth shipping as a sensitivity comparator?
+
+## 5. Acceptance before the batch
+
+- Gold set: hand-label about 40 rule_single sides (Beauregard Charleston and
+  Bermuda Hundred actions, Burnside Fort Sanders, Forrest raids, Napoleon,
+  Hannibal, Yi Sun-sin, WW2 sole-listed corps commanders) via
+  `/extraction-eval`. Target: precision of `superior_not_directing` >= 0.9
+  (a false cut is worse than a missed one).
+- Then ask the user for usage % and run the batch (`/process-llm-batch`).
+
+## 6. Code (Sonnet, worktree, after sign-off)
+
+Files: pipeline/classifiers/roles.py (`validate_side` exemption, routing),
+pipeline/classifiers/ (LLM request/response for the new question),
+agents/classify.yaml (prompt), pipeline/modelers/design.py (`_classify_side`,
+`_merge_camp`, `superior_weight`), pipeline/modelers/records.py (counts),
+config, evaluators variants, report disclosure. Tests: a superior_partial side
+gives W = w_sup and latent share 1 - w_sup; w = 0 gives a latent side; camp
+member; WAR contributions of the side sum to the side value; `validate_side`
+still rejects a non-superior side that sums below 1. BMR gate on the code.
+
+## 7. Review: bayesian-model-reviewer, GO with changes (2026-11-11)
+
+Verified against code: today every named side renormalises to 1
+(design.py:205-213); xWAR is attenuated once (`rep_score = S - named + W s_rep`,
+war.py:162-166; contributions `w_i/W` = 1, war.py:190); the latent term is as
+described (model.py:248-264); `a_e` is per battle, unaffected. Realised WAR
+does **not** sum to the side value: `realised_entry = w luck + (w/W) xwar`
+(war.py:197-199), the existing camp convention. Ranking: A > C > B.
+
+Findings (all accepted; binding amendments below):
+1. MAJOR: sharing `mu_unknown` lets ~1,000 subordinate sides dominate a mean
+   fitted on obscure, defeat-heavy anonymous sides (handover-log 30), moving
+   every WAR against an anonymous opponent and the `corr_with_mu_unknown`
+   diagnostic. Use a new `mu_subordinate`.
+2. MAJOR: a new `rule_single_unclear` method string silently drops unclear
+   sides from every exact `"rule_single"` match: aggregation.py:252-255,
+   coverage.py:82-83, coverage_check.py:57, coverage_panels.py:40,
+   disclosures.py:268-272, explorer colours. Breaks §41/§42 comparability.
+3. MAJOR: outcome leakage. Narrative blame ("under Beauregard's overall
+   command, X was routed") can make `superior_not_directing` likelier on
+   defeats, so superiors shed losses and keep wins: inflating the very
+   generals targeted. Stronger than the camp-share leak; CV of A vs baseline
+   is optimistic.
+4. MAJOR: the classify gate `attribution_weights_sum` (agents/classify.yaml
+   ~315-325, |sum - 1| > 0.15, threshold < 50) would fire on ~1,000 sides.
+5. MINOR: w = 0 path: `_classify_side` filters positive weights first, so a
+   0-weight row becomes unknown before any method check; with w = 0 a battle
+   against another latent side is excluded (design.py:417) and generals can
+   leave `general_ids`: battle set and replacement population change.
+6. MINOR: generals credited only via `superior_partial` stay in the
+   replacement set (war.py:96) with near-prior skills, nudging p40: report
+   the count.
+7. MINOR: no generic "superior" role; enum has `theatre_commander`,
+   `supreme_commander` (schema.sql:33-41).
+8. MINOR: "weights sum to one" in design.py:25-31, model.py:13-14, war.py:9.
+
+Answers: Q1 new `mu_subordinate` ~ N(0, `mu_unknown_sd`), a diagnostic too
+(rises if `w_sup` is too low). Q2 0.25 defensible (inside the classify
+few-shot calibration: Octavian 0.15, Batu 0.35, Eurybiades 0.4). Q3 no new
+sampling concern (non-centred, one battle each); watch rhat of the mu_* and
+their correlation with `beta_def`. Q4 keep the asymmetric burden. Q5 yes, it
+leaks more (finding 3). Q6 drop B as a likelihood alternative; retarget
+`rule_single_half` to the directed + unclear set as the post-hoc comparator; C
+ships as `superior_zero`.
+
+**Binding amendments** (supersede sections 3-6 where they conflict):
+- A1. Remainder uses `mu_subordinate`: a third share field through
+  `_ResolvedSide`, `_merge_camp`, `ModelDesign`, model.py, the side-score
+  assembly and `extract_draws`, checks.py:404-412 prior predictive,
+  `variants._CLOSE_FIELDS`, pool and summarise; one `z_side` per side scaled
+  by the total latent share.
+- A2. Directed and unclear sides both keep `attribution_method = rule_single`;
+  the verdict is stored separately (new column `sole_commander_verdict` or
+  equivalent, migration). If a method string is ever added, one
+  `RULE_SINGLE_METHODS` constant used at every site in finding 2.
+- A3. Outcome-symmetry check on the gold set and the full batch: rate of
+  `superior_not_directing` on wins vs losses, per era. Gap > 10 points: apply
+  the verdict per (general, war or department) to all his sole-listed sides
+  instead of per battle. Add a sentence to the design.py rule 4 disclosure;
+  state that CV of A vs baseline is optimistic.
+- A4. Exempt `superior_partial` sides from `attribution_weights_sum`.
+- A5. `_classify_side` detects `superior_partial` by method on all rows
+  (including zero weight) before the positive-weight filter, applies
+  `design_params.superior_weight`, deviation 0; w = 0 routes to
+  `mu_subordinate`, not unknown. superior_* are refit variants. Disclose the
+  battle-set change under w = 0.
+- A6. Tests: xWAR contributions sum to `xwar_side`; realised sum to
+  `W luck + xwar_side`; camp member latent share = share (1 - w_sup);
+  `rule_single_half` still touches unclear sides.
+- A7. `command_role = theatre_commander`, rank 0. Report the count of
+  generals credited only through `superior_partial`. Update the three
+  docstrings (finding 8).
+
+## 8. Decisions (user, 2026-11-11)
+
+- Option A with the binding amendments A1-A7 (section 7). `w_sup` default
+  0.25; variants `superior_zero` (0), `superior_half` (0.5),
+  `superior_unclear_too`.
+- Next: hand-label a ~40-side gold set (section 5) via `/extraction-eval`,
+  write the classify prompt, ask the user's usage % before the ~1,000-side
+  batch; Sonnet implements per sections 3 and 6 as amended, BMR gate on the
+  code.
+- Wars `--apply` on corpus3 approved (section 9). The four mis-scoped
+  cavalry sides (Yellow Bayou, Utica, Vosges, Ruspina) get drafted overrides
+  for sign-off (`43-drafts/cavalry_misscoped_draft_ov0705.yaml`).
+
+## 9. Wars de-duplication (2026-11-11)
+
+Extract links wars by exact name, so case/dash variants became separate
+`wars` rows. corpus3 has five groups: 27/28/91/109 (Arab–Byzantine wars, also
+"Byzantine–Arab Wars"), 15/44 (Axis–Soviet War), 35/50 (Caesar's civil war),
+47/67 (Japanese invasions of Korea). Only `battles.war_id` and
+`campaigns.war_id` reference `wars`. A data-only merge would not survive a
+re-run of extract (the exact lookup would recreate the variants), so the fix is
+a `war_name_key` normaliser in pipeline/extractors/wars.py used by the war
+lookup, plus `scripts/merge_duplicate_wars.py` (dry run by default) for the
+existing rows. Must be applied before refit 8 (§43 section 9).
+
+## 10. Gold set and prompt eval (2026-11-11, late)
+
+- Prompt: `sole_commander_prompt` in agents/classify.yaml (034949d), fictional
+  worked examples so no gold battle leaks in; outcome-neutral instruction.
+- Gold set: `tests/fixtures/gold/sole_commander/` (883c650), 51 sides:
+  Beauregard 7, Burnside 4, Forrest 6, Napoleon 5, Hannibal 4, WW2 5, other 8,
+  plus 12 likely-superior picks (ACW department commanders, WW2 front/army-group
+  commanders, sovereigns). No Yi Sun-sin sole-listed side exists in corpus3.
+  Labels written blind to outcome (`outcomes.jsonl` kept separate):
+  `label` = what the excerpt supports, `acceptable` = tolerable answers,
+  `history` = best historical judgement. Text positives: 2 (Swift Creek,
+  Konev at Seydlitz); history-only positives: 4 more (excerpts too thin).
+- Eval (Sonnet llm-batch-workers, request file
+  `data/corpus3/llm_requests/gold_sole_commander_20261111.jsonl`, not imported
+  into llm_calls): 50/51 within `acceptable`, 43 exact. After the precision
+  guard (confidence >= 0.6, evidence non-empty) one cut: Burnside at Blue Springs
+  (0.65, "Carter approached Blue Springs in force"): right on the excerpt, wrong
+  on history (he was on the field). Prairie D'Ane ("overall command of Price")
+  answered superior at 0.55, blocked by the guard. Recall on text positives 0/2
+  (both answered unclear). Precision >= 0.9 cannot be shown with one predicted
+  cut. The prompt is very conservative.
+- A3 symmetry on gold (`scripts/sole_commander_symmetry.py` gold mode): the one
+  cut is on a win, none on losses; no gap signal (no power either).
+- **User decision:** keep the prompt; run the ~1,000-side batch next session;
+  historiography-reviewer audits EVERY superior_not_directing verdict before
+  refit 8 (false cuts get a `directed` override via the new
+  `sole_commander_verdict` attribution field); A3 check in `--db` mode must exit 0.
+
+## 11. Code (2026-11-11, late)
+
+- Classify half 6c2ec3e, model half 4a60851, merged 1238b29 / 842caef; reviewer
+  fixes a654c09 (merge 52f4253). Migration 0012 adds
+  `battle_commanders.sole_commander_verdict` (not yet applied to corpus3).
+- bayesian-model-reviewer on the code: **GO with changes**, no blocker. MAJOR:
+  no A3 tool (fixed: `scripts/sole_commander_symmetry.py`, `--db` default,
+  exit 1 on |gap| > 10 pts in any era with >= 20 routed sides or overall).
+  MINORs fixed: `_equal_side` leaves superior_partial rows alone; test that
+  classify `superior_weight` == model `design.superior_weight`; weight-0
+  superior override passes `validate_side`; `superior_unclear_too` also takes
+  `manual` + unclear; camp xWAR property test; stale docstrings.
+- Config key is `design.superior_weight` (not `design_params.`).
+- Draft for sign-off: `docs/handover-log/44-drafts/ov0701_0702_superior.yaml`
+  (Chester Station / Swift Creek as superior_not_directing instead of
+  `commander_link: none`; needs the old entries removed and resolve re-run).
+- Refit 8 watch: rhat of mu_unknown / mu_unattributed / mu_subordinate,
+  `corr_with_mu_subordinate` vs beta_def; mu_subordinate drifting to the
+  named-skill mean means w_sup is too low.
+- **User decision:** no refit this session; refit 8 runs from classify after
+  the batch and the audit, so it is one refit, not two.

@@ -37,6 +37,7 @@ ERA_COLORS: Final[dict[str, str]] = dict(
 METHOD_COLORS: Final[dict[str, str]] = {
     "llm": "#0072B2",
     "rule_single": "#D55E00",
+    "superior_partial": "#F0E442",
     "default_split": "#E69F00",
     "manual": "#009E73",
     "other": "#999999",

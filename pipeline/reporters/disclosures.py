@@ -70,6 +70,9 @@ STATIC_DISCLOSURES: Final[tuple[str, ...]] = (
     "record pins down their skill.",
     "Expected score is P(win) plus half of P(indecisive) under the model. It is shown as "
     "expected score, never as a win probability, and WAR is expected WAR.",
+    "Troop figures for the Union side at Yellow Bayou (1864) and the Pompeian side at Ruspina "
+    "(46 BC) are floors: the sources count only part of the force (cavalry at Yellow Bayou, "
+    "infantry at Ruspina), so both sides are understated.",
     INTERVAL_METHOD_NOTE,
 )
 
@@ -276,6 +279,36 @@ def _rule_single(c: CoverageStats) -> str | None:
     )
 
 
+def _sole_commander(c: CoverageStats) -> str | None:
+    """Verdict counts per era and the superior-only generals (handover-log 44)."""
+    if not c.sole_commander_eras:
+        return None
+    by_era = "; ".join(
+        f"{e.era}: {e.directed} directed, {e.unclear} unclear, "
+        f"{e.superior_partial} superior_partial"
+        + (f", {e.unjudged} not yet judged" if e.unjudged else "")
+        for e in c.sole_commander_eras
+    )
+    text = (
+        "Credited sole-commander sides by the classify verdict on whether the listed commander "
+        f"directed the fight, by era: {by_era}. A superior_partial side credits the superior "
+        "with a fixed fraction of the side and leaves the rest to an unnamed subordinate."
+    )
+    if c.superior_only_generals is not None:
+        text += (
+            f" {c.superior_only_generals} generals are credited only through superior_partial "
+            "sides; they stay in the replacement population with near-prior skills."
+        )
+    text += (
+        " Setting that fraction to zero (the superior_zero variant) changes the battle set "
+        "and the replacement population, because a battle against another latent side then "
+        "drops out and such a superior may leave the credited generals. The verdict is read "
+        "from article text that reflects the outcome, so superiors may shed defeats more "
+        "often than victories; a cross-validated comparison with the baseline is optimistic."
+    )
+    return text
+
+
 def _components(c: CoverageStats) -> str | None:
     if c.n_components is None:
         return None
@@ -431,6 +464,7 @@ def coverage_disclosures(stats: CoverageStats, *, min_battles: int) -> tuple[str
     """
     candidates = (
         ("rule_single", [_rule_single(stats)]),
+        ("sole_commander", [_sole_commander(stats)]),
         ("components", [_components(stats)]),
         ("passage_pass", [_passage_pass(stats)]),
         ("corpus_shape", _corpus_shape(stats)),

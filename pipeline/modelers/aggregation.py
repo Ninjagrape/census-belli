@@ -64,7 +64,9 @@ class AggregationConfig:
         scope: ``global`` counts every included battle in the window;
             ``component`` counts only battles of the same comparison component.
         rule_single_scale: Multiplier on the weight of entries whose
-            attribution method is ``rule_single`` (1.0 leaves them alone).
+            attribution method is exactly ``rule_single`` (directed and unclear
+            sole commanders; never ``superior_partial``, which the likelihood
+            already cuts); 1.0 leaves them alone.
     """
 
     method: str = "density"

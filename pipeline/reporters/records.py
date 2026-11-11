@@ -75,6 +75,7 @@ class BattleDetail:
     war_id: int | None = None
     war_name: str | None = None
     aggregation_weight: float = 1.0
+    attribution_method: str | None = None
 
     @property
     def weighted_war(self) -> float:

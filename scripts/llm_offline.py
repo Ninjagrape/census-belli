@@ -221,7 +221,7 @@ def _classify_requests(
     spec: dict[str, Any],
     processed_root: Path,
 ) -> list[LLMRequest]:
-    """Build classify-stage requests: command roles and open missingness rows.
+    """Build classify-stage requests: command roles, sole-commander verdicts, missingness.
 
     Delegates to ``pipeline.stages.classify.build_pending_role_requests``,
     the same function the live stage's offline and api LLM steps call, so a
@@ -248,6 +248,7 @@ def _classify_requests(
     from pipeline.stages.classify import (
         build_pending_missingness_requests,
         build_pending_role_requests,
+        build_pending_sole_commander_requests,
     )
 
     params = spec.get("params", {}) or {}
@@ -262,11 +263,17 @@ def _classify_requests(
                     conn, raw_root, spec, excerpt_max_chars=excerpt_max_chars
                 )
             ]
+            sole_requests = [
+                request
+                for _side, request in build_pending_sole_commander_requests(
+                    conn, raw_root, spec, excerpt_max_chars=excerpt_max_chars
+                )
+            ]
             missingness_requests = [
                 request
                 for _context, request in build_pending_missingness_requests(conn, spec, raw_root)
             ]
-            return role_requests + missingness_requests
+            return role_requests + sole_requests + missingness_requests
     except Exception as e:
         logger.warning("classify_requests_needs_database", error=str(e))
         return []

@@ -8,10 +8,15 @@ Per side a score ``S_side``::
 
 A merged camp (3+ side battle) is the general case: ``S = sum_i w_i skill_i +
 u_k (mu_unknown + sigma_skill z_side) + u_a (mu_unattributed + sigma_skill
-z_side)`` with ``sum_i w_i + u_k + u_a = 1``: the troop share of unknown or
-unattributed members stays a latent component and is never handed to the
-named commanders. Ordinary sides are the ``u = 0`` and ``w`` summing to 1, or
-``u = 1`` and no commanders, cases.
+z_side) + u_s (mu_subordinate + sigma_skill z_side)`` with ``sum_i w_i + u_k +
+u_a + u_s = 1``, one ``z_side`` per side scaled by the total latent share
+``u_k + u_a + u_s``: the troop share of unknown or unattributed members stays
+a latent component and is never handed to the named commanders. Ordinary
+sides are the ``u = 0`` and ``w`` summing to 1, or ``u = 1`` and no
+commanders, cases. A side credited only to a ``superior_partial`` commander
+is the camp shape too: ``w = w_sup`` on the superior and ``u_s = 1 - w_sup``
+for the unnamed field commander, who is a different population from the
+anonymous sides, hence his own ``mu_subordinate`` (handover-log 44, A1).
 
 and per battle ``eta = S_A - S_B + beta_force_g * x_diff + beta_def * d_diff``
 (every term a difference of side A minus side B, so swapping the sides negates
@@ -34,7 +39,7 @@ Every per-observation array is a ``pm.Data`` (numpy constants make nutpie's
 compile time explode, handover-log 20.2 item 7).
 
 Variable names: ``sigma_skill``, ``z_skill``, ``skill`` (dim ``general``),
-``mu_unknown``, ``mu_unattributed``, ``z_side`` (dim ``latent_side``),
+``mu_unknown``, ``mu_unattributed``, ``mu_subordinate``, ``z_side`` (dim ``latent_side``),
 ``beta_force`` (the land slope), ``beta_def`` (only when the design has the
 defender term), ``delta_water_air`` and ``beta_force_group`` (dim
 ``force_group``, land then water/air; only when the design has a water/air
@@ -227,7 +232,8 @@ def _build(
     latent_slot[latent] = np.arange(latent.size)
     unknown_share = design.side_unknown_share
     unattributed_share = design.side_unattributed_share
-    latent_scale = unknown_share + unattributed_share
+    subordinate_share = design.side_subordinate_share
+    latent_scale = design.latent_share
     n = design.n_battles
     coords: dict[str, Any] = {"general": [int(g) for g in design.general_ids]}
     if design.n_force_groups > 1:
@@ -260,6 +266,13 @@ def _build(
                 mu_unattributed = pm.Normal("mu_unattributed", 0.0, priors.mu_unattributed_sd)
                 offset = offset + mu_unattributed * _data(
                     pm, "data_unattributed_share", unattributed_share
+                )
+            if subordinate_share.any():
+                # Its own mean: the unnamed field commander under a superior is
+                # not the obscure, defeat-heavy anonymous side mu_unknown fits.
+                mu_subordinate = pm.Normal("mu_subordinate", 0.0, priors.mu_unknown_sd)
+                offset = offset + mu_subordinate * _data(
+                    pm, "data_subordinate_share", subordinate_share
                 )
             scores = scores + offset
 
@@ -341,6 +354,7 @@ class PosteriorDraws:
             then water/air, or None when the design has a single slope.
         delta_water_air: Water/air offset ``(T,)``, or None without that group.
         mu_unknown: ``(T,)``, or None when no side carries an unknown share.
+        mu_subordinate: ``(T,)``, or None when no side carries a subordinate share.
     """
 
     skills: np.ndarray
@@ -354,6 +368,7 @@ class PosteriorDraws:
     beta_force_group: np.ndarray | None = None
     delta_water_air: np.ndarray | None = None
     mu_unknown: np.ndarray | None = None
+    mu_subordinate: np.ndarray | None = None
 
     @property
     def n_draws(self) -> int:
@@ -381,6 +396,7 @@ def assemble_side_scores(
     z_side: np.ndarray | None,
     mu_unknown: np.ndarray | None,
     mu_unattributed: np.ndarray | None,
+    mu_subordinate: np.ndarray | None = None,
 ) -> np.ndarray:
     """Rebuild ``S`` per side and draw from posterior pieces, in numpy.
 
@@ -391,6 +407,7 @@ def assemble_side_scores(
         z_side: ``(T, n_latent_sides)`` or None when there are no latent sides.
         mu_unknown: ``(T,)`` or None.
         mu_unattributed: ``(T,)`` or None.
+        mu_subordinate: ``(T,)`` or None.
 
     Returns:
         ``(T, n_sides)`` side scores.
@@ -403,11 +420,12 @@ def assemble_side_scores(
         scores[:, side] += weight * skills[:, general]
     latent = design.latent_sides
     if latent.size and z_side is not None:
-        scale = (design.side_unknown_share + design.side_unattributed_share)[latent]
+        scale = design.latent_share[latent]
         scores[:, latent] += sigma_skill[:, None] * z_side * scale[None, :]
     for share, mu in (
         (design.side_unknown_share, mu_unknown),
         (design.side_unattributed_share, mu_unattributed),
+        (design.side_subordinate_share, mu_subordinate),
     ):
         if mu is not None and share.any():
             scores += mu[:, None] * share[None, :]
@@ -442,6 +460,7 @@ def extract_draws(idata: az.InferenceData, design: ModelDesign) -> PosteriorDraw
         optional("z_side"),
         optional("mu_unknown"),
         optional("mu_unattributed"),
+        optional("mu_subordinate"),
     )
     beta_def = optional("beta_def")
     x_diff = optional("x_diff_latent")
@@ -457,4 +476,5 @@ def extract_draws(idata: az.InferenceData, design: ModelDesign) -> PosteriorDraw
         beta_force_group=optional("beta_force_group"),
         delta_water_air=optional("delta_water_air"),
         mu_unknown=optional("mu_unknown"),
+        mu_subordinate=optional("mu_subordinate"),
     )

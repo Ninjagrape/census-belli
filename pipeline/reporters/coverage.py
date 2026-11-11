@@ -43,6 +43,7 @@ __all__ = [
     "TOP_FOR_COMPONENTS",
     "CoverageStats",
     "EraCount",
+    "SoleCommanderEra",
     "FameBin",
     "TroopEra",
     "era_label",
@@ -85,6 +86,28 @@ _RULE_SINGLE = text(
     f"FROM battle_war_details d JOIN {ONE_COMMANDER_ROW} bc "
     "ON bc.battle_id = d.battle_id AND bc.general_id = d.general_id "
     "WHERE d.run_id = :run_id"
+)
+# Credited sides whose attribution is a sole commander (rule_single, with the
+# classify verdict) or a superior's partial credit. A side counts once, so a
+# general listed on both sides is not double counted; a NULL verdict is a
+# rule_single side classify has not judged yet.
+_SOLE_VERDICTS = text(
+    "SELECT DISTINCT bc.side_id, b.year_astronomical, bc.attribution_method, "
+    "CAST(bc.sole_commander_verdict AS TEXT) "
+    "FROM battle_war_details d JOIN battle_commanders bc "
+    "ON bc.battle_id = d.battle_id AND bc.general_id = d.general_id "
+    "JOIN battles b ON b.battle_id = d.battle_id "
+    "WHERE d.run_id = :run_id AND b.year_astronomical IS NOT NULL "
+    "AND bc.attribution_method IN ('rule_single', 'superior_partial')"
+)
+# Generals whose every credited entry is a superior_partial one: they stay in
+# the replacement population with near-prior skills.
+_SUPERIOR_ONLY = text(
+    "SELECT COUNT(*) FROM (SELECT d.general_id "
+    f"FROM battle_war_details d JOIN {ONE_COMMANDER_ROW} bc "
+    "ON bc.battle_id = d.battle_id AND bc.general_id = d.general_id "
+    "WHERE d.run_id = :run_id GROUP BY d.general_id "
+    "HAVING BOOL_AND(bc.attribution_method = 'superior_partial')) t"
 )
 _N_COMPONENTS = text(
     "SELECT CAST(diagnostics -> 'components' ->> 'n_components' AS INT) "
@@ -183,6 +206,17 @@ class TroopEra:
 
 
 @dataclass(frozen=True)
+class SoleCommanderEra:
+    """Credited sole-commander sides of one era by classify verdict."""
+
+    era: str
+    directed: int
+    unclear: int
+    superior_partial: int
+    unjudged: int
+
+
+@dataclass(frozen=True)
 class CoverageStats:
     """The numbers the coverage disclosures quote; ``None`` or empty means undetermined."""
 
@@ -209,6 +243,8 @@ class CoverageStats:
     reported_vs_reconciled: tuple[ReportedPoint, ...] = ()
     component_sizes: tuple[int, ...] = ()
     top_markers: tuple[ComponentMarker, ...] = ()
+    sole_commander_eras: tuple[SoleCommanderEra, ...] = ()
+    superior_only_generals: int | None = None
 
 
 def era_label(year: int) -> str:
@@ -309,6 +345,21 @@ def _troop_eras(conn: Connection, run_id: int) -> tuple[TroopEra, ...]:
     return tuple(TroopEra(era, *tally[era]) for era in ERA_ORDER if era in tally)
 
 
+def _sole_commander_eras(conn: Connection, run_id: int) -> tuple[SoleCommanderEra, ...]:
+    tally: dict[str, list[int]] = {}
+    for _, year, method, verdict in conn.execute(_SOLE_VERDICTS, {"run_id": run_id}).all():
+        if method == "superior_partial":
+            slot = 2
+        elif verdict == "unclear":
+            slot = 1
+        elif verdict is None:
+            slot = 3
+        else:
+            slot = 0
+        tally.setdefault(era_label(int(year)), [0, 0, 0, 0])[slot] += 1
+    return tuple(SoleCommanderEra(era, *tally[era]) for era in ERA_ORDER if era in tally)
+
+
 def _year_span(conn: Connection, run_id: int) -> tuple[int | None, int | None]:
     lo, hi = conn.execute(_YEAR_SPAN, {"run_id": run_id}).one()
     return (None if lo is None else int(lo)), (None if hi is None else int(hi))
@@ -384,6 +435,15 @@ def load_coverage(conn: Connection, run_id: int, *, min_battles: int) -> Coverag
             "credit_source",
             lambda: load_credit_source(conn, run_id, min_battles=min_battles),
             (),
+        ),
+        sole_commander_eras=guarded(
+            conn, "sole_commander_verdicts", lambda: _sole_commander_eras(conn, run_id), ()
+        ),
+        superior_only_generals=guarded(
+            conn,
+            "superior_only_generals",
+            lambda: int(conn.execute(_SUPERIOR_ONLY, {"run_id": run_id}).scalar_one()),
+            None,
         ),
         sigma_skill=guarded(conn, "sigma_skill", lambda: load_sigma_skill(conn, run_id), None),
         reported_vs_reconciled=guarded(

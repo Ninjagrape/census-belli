@@ -124,6 +124,7 @@ EXPLORER_JS: Final[str] = r"""
       var tr = document.createElement("tr");
       cell(tr, b.battle, false); cell(tr, b.year, true); cell(tr, b.polity, false);
       cell(tr, b.side_outcome, false); cell(tr, b.command_role, false);
+      cell(tr, b.attribution_method, false);
       cell(tr, fmt(b.attribution_weight, 2), true); cell(tr, fmt(b.expected_war, 3), true);
       cell(tr, fmt(b.aggregation_weight, 2), true); cell(tr, fmt(b.weighted_war, 3), true);
       cell(tr, fmt(b.expected_score_model, 3), true);

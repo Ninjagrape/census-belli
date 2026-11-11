@@ -227,6 +227,7 @@ def match_attribution(
         parent_commander = None if parent is None else _find_commander(str(parent), side.commanders)
         if parent is not None and parent_commander is None:
             return f"reports_to {parent!r} is not a linked commander of the side"
+        verdict = item.get("sole_commander_verdict")
         decisions.append(
             RoleDecision(
                 bc_id=commander.bc_id,
@@ -234,10 +235,14 @@ def match_attribution(
                 hierarchy_rank=int(item["rank"]),
                 reports_to_bc_id=None if parent_commander is None else parent_commander.bc_id,
                 attribution_weight=float(item["weight"]),
-                attribution_method=MANUAL_METHOD,
+                # A hand-set cut keeps its sub-1 weight valid (validate_side).
+                attribution_method=(
+                    "superior_partial" if verdict == "superior_not_directing" else MANUAL_METHOD
+                ),
                 confidence=1.0,
                 needs_review=False,
                 reason=f"manual override {entry.id}: {entry.source}",
+                sole_commander_verdict=verdict,
             )
         )
     problem = validate_side(decisions)

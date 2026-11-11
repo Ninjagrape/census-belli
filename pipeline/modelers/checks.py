@@ -410,6 +410,7 @@ def prior_predictive(
         z_side,
         rng.normal(0.0, priors.mu_unknown_sd, n_draws),
         rng.normal(0.0, priors.mu_unattributed_sd, n_draws),
+        rng.normal(0.0, priors.mu_unknown_sd, n_draws),
     )
     beta_force: np.ndarray = rng.normal(priors.beta_force_mu, priors.beta_force_sd, n_draws)
     if design.n_force_groups > 1:

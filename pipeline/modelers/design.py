@@ -29,16 +29,37 @@ Rules, in the order they are applied to each battle:
    ``default_split`` with other methods stays named: some credit was
    assigned on evidence, and dropping the default-split members would
    silently move their weight to the others.
+   A side whose only credited commander is a ``superior_partial`` one (a
+   sole-listed theatre or department commander classify judged not to have
+   directed the fight, handover-log 44) is the exception to the renormalising:
+   it is named with weight ``design_params.superior_weight`` (``w_sup``, the
+   stored weight is ignored), deviation 0, and the remaining ``1 - w_sup`` is a
+   latent ``mu_subordinate`` share for the unnamed field commander. The method
+   is read on every row, zero weights included, before the positive-weight
+   filter. With ``w_sup = 0`` the side is wholly latent on ``mu_subordinate``
+   (not unknown), so the battle set and the replacement population change:
+   a battle against another latent side drops out and the superior may leave
+   ``general_ids``. A superior-only commander is credited only through the
+   score, attenuated once; ``war.py`` splits the side value as for any camp.
+   Disclosure (outcome leakage): classify reads the article text, which
+   reflects the outcome, and narrative blame ("under X's overall command, Y was
+   routed") can make ``superior_not_directing`` likelier on defeats, so
+   superiors may shed losses and keep wins. This leaks more outcome into the
+   weights than the camp shares do, so a cross-validated comparison of this
+   design against the baseline is optimistic.
    A camp is named when any member is: commanders are the union, each weight
    is the member's own weight times that member's share of the camp's troops
    (reconcile's neutral estimate, a member without one using its mean over the
    imputed rounds; equal shares only if no member has any value). Named
    weights sum to the named share, not to one: the troops of unknown or
    unattributed members stay in the camp as a latent component
-   (``side_unknown_share`` / ``side_unattributed_share``) and are credited to
+   (``side_unknown_share`` / ``side_unattributed_share`` /
+   ``side_subordinate_share``) and are credited to
    nobody, so a camp that is 10% named and 90% unknown credits its named
-   general with 0.1 of the camp. With no named member the camp is unattributed
-   when every member is, else unknown (its shares still record the mix).
+   general with 0.1 of the camp. A named member's own latent share (a
+   ``superior_partial`` member's ``1 - w_sup``) is carried the same way, times
+   its camp share. With no named member the camp is unattributed when every
+   member is, else unknown (its shares still record the mix).
    Disclosure: a member's missing troops are filled from the mean imputed
    troops, and the imputed rounds condition on the outcome, so the camp
    credit shares leak a little outcome into the attribution weights.
@@ -71,7 +92,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 
 import numpy as np
@@ -82,7 +103,10 @@ from pipeline.modelers.records import (
     KIND_NAMED,
     KIND_UNATTRIBUTED,
     KIND_UNKNOWN,
+    SOLE_VERDICT_UNCLEAR,
+    SUPERIOR_PARTIAL,
     WATER_AIR_TYPES,
+    CommanderInput,
     DesignParams,
     ModelCounts,
     ModelDesign,
@@ -114,6 +138,8 @@ _CAMPAIGN: Final[str] = "campaign"
 _PAIR_BOTH: Final[str] = "both"
 _PAIR_FILLED: Final[str] = "filled"
 _PAIR_NONE: Final[str] = "none"
+RULE_SINGLE: Final[str] = "rule_single"
+MANUAL_METHOD: Final[str] = "manual"
 
 
 def _level_class(level: int) -> int:
@@ -192,11 +218,64 @@ class _ResolvedSide:
     deviation: float
     unknown_share: float = 0.0  # score share that is the anonymous mu_unknown latent
     unattributed_share: float = 0.0  # ... and the mu_unattributed latent
+    subordinate_share: float = 0.0  # ... and the mu_subordinate latent
     methods: tuple[str, ...] = ()  # attribution method per commander, aligned
 
 
-def _classify_side(side: SideInput) -> _ResolvedSide:
-    """Decide how a side enters the model and renormalise its weights."""
+def _is_superior_row(cmd: CommanderInput, params: DesignParams) -> bool:
+    """Whether the row is a superior's partial credit under these params.
+
+    A ``superior_partial`` row counts whatever weight it carries, because a
+    zero stored weight must not turn it into an unknown side before the method
+    is read. A ``rule_single`` or ``manual`` (hand-set) row with an ``unclear``
+    verdict counts only under ``unclear_as_superior`` and only while it has
+    positive weight.
+    """
+    if cmd.attribution_method == SUPERIOR_PARTIAL:
+        return True
+    return (
+        params.unclear_as_superior
+        and cmd.attribution_method in (RULE_SINGLE, MANUAL_METHOD)
+        and cmd.sole_commander_verdict == SOLE_VERDICT_UNCLEAR
+        and math.isfinite(cmd.attribution_weight)
+        and cmd.attribution_weight > 0.0
+    )
+
+
+def _superior_only(side: SideInput, params: DesignParams) -> int | None:
+    """The general of a side whose only credited commander is a superior, else None."""
+    credited = {
+        c.general_id
+        for c in side.commanders
+        if _is_superior_row(c, params)
+        or (math.isfinite(c.attribution_weight) and c.attribution_weight > 0.0)
+    }
+    superior = {c.general_id for c in side.commanders if _is_superior_row(c, params)}
+    if len(credited) == 1 and credited == superior:
+        return next(iter(credited))
+    return None
+
+
+def _classify_side(side: SideInput, params: DesignParams) -> _ResolvedSide:
+    """Decide how a side enters the model.
+
+    A superior-only side takes ``params.superior_weight`` (the rest is the
+    ``mu_subordinate`` latent), a side with no positive weight is unknown, a
+    co-equal ``default_split`` side is unattributed, and any other side is
+    named with its weights renormalised to sum to one.
+    """
+    superior = _superior_only(side, params)
+    if superior is not None:
+        w_sup = params.superior_weight
+        if w_sup <= 0.0:
+            return _ResolvedSide(KIND_UNKNOWN, (), 0.0, subordinate_share=1.0)
+        return _ResolvedSide(
+            KIND_NAMED,
+            ((superior, w_sup),),
+            0.0,
+            subordinate_share=1.0 - w_sup,
+            methods=(SUPERIOR_PARTIAL,),
+        )
     merged: dict[int, float] = defaultdict(float)
     for cmd in side.commanders:
         weight = cmd.attribution_weight
@@ -276,6 +355,8 @@ class _Tally:
     uncredited: dict[int, int]
     excluded_multi: dict[int, int]
     effective: dict[int, float]
+    via_superior: set[int] = field(default_factory=set)
+    via_other: set[int] = field(default_factory=set)
 
 
 def _split_camps(
@@ -332,14 +413,16 @@ def _camp_shares(members: Sequence[SideInput]) -> list[float]:
     return [r / total for r in raw]
 
 
-def _merge_camp(members: Sequence[SideInput]) -> _Camp:
+def _merge_camp(members: Sequence[SideInput], params: DesignParams) -> _Camp:
     """Combine member sides into one camp (a single member passes through).
 
     Named members' commanders keep ``share * weight``, so the camp's named
-    weights sum to the named share. Unknown and unattributed members' shares
-    are carried as latent shares, never given to the named commanders.
+    weights sum to the named share. Every member's latent shares (an unknown or
+    unattributed member's whole score, a superior-only member's
+    ``1 - w_sup``) are carried as ``share * latent share``, never given to the
+    named commanders.
     """
-    resolved = [_classify_side(m) for m in members]
+    resolved = [_classify_side(m, params) for m in members]
     member_ids = tuple(sorted(m.side_id for m in members))
     general_ids = frozenset(c.general_id for m in members for c in m.commanders)
     if len(members) == 1:
@@ -347,16 +430,14 @@ def _merge_camp(members: Sequence[SideInput]) -> _Camp:
     shares = _camp_shares(members)
     weights: dict[int, float] = defaultdict(float)
     method_of: dict[int, str] = {}
-    unknown = unattributed = 0.0
+    unknown = unattributed = subordinate = 0.0
     for res, share in zip(resolved, shares, strict=True):
-        if res.kind == KIND_NAMED:
-            for (gid, w), method in zip(res.commanders, res.methods, strict=True):
-                weights[gid] += share * w
-                method_of.setdefault(gid, method)
-        elif res.kind == KIND_UNKNOWN:
-            unknown += share
-        else:
-            unattributed += share
+        for (gid, w), method in zip(res.commanders, res.methods, strict=True):
+            weights[gid] += share * w
+            method_of.setdefault(gid, method)
+        unknown += share * res.unknown_share
+        unattributed += share * res.unattributed_share
+        subordinate += share * res.subordinate_share
     deviation = max(r.deviation for r in resolved)
     if weights:
         commanders = tuple(sorted(weights.items()))
@@ -366,11 +447,12 @@ def _merge_camp(members: Sequence[SideInput]) -> _Camp:
             deviation,
             unknown,
             unattributed,
+            subordinate,
             tuple(method_of[gid] for gid, _ in commanders),
         )
     else:
-        kind = KIND_UNATTRIBUTED if unknown == 0.0 else KIND_UNKNOWN
-        merged = _ResolvedSide(kind, (), 0.0, unknown, unattributed)
+        kind = KIND_UNATTRIBUTED if unknown == 0.0 and subordinate == 0.0 else KIND_UNKNOWN
+        merged = _ResolvedSide(kind, (), 0.0, unknown, unattributed, subordinate)
     return _Camp(member_ids[0], member_ids, merged, general_ids)
 
 
@@ -380,7 +462,9 @@ def _camp_interval(a_levels: Sequence[int], b_levels: Sequence[int]) -> tuple[in
     return min(levels), max(levels)
 
 
-def _exclusion_reason(group: list[SideInput], counts: ModelCounts) -> str | _Row:
+def _exclusion_reason(
+    group: list[SideInput], counts: ModelCounts, params: DesignParams
+) -> str | _Row:
     """Apply rules 0 to 5 to one battle.
 
     Returns:
@@ -412,7 +496,7 @@ def _exclusion_reason(group: list[SideInput], counts: ModelCounts) -> str | _Row
         return "battles_no_outcome"
     if isinstance(interval, str):
         return "battles_outcome_conflict"
-    camp_a, camp_b = _merge_camp(members_a), _merge_camp(members_b)
+    camp_a, camp_b = _merge_camp(members_a, params), _merge_camp(members_b, params)
     resolved = (camp_a.resolved, camp_b.resolved)
     if all(r.kind != KIND_NAMED for r in resolved):
         return "battles_no_creditable_side"
@@ -449,11 +533,13 @@ def _tally_row(row: _Row, counts: ModelCounts, tally: _Tally) -> None:
         merged_camp = len(camp.members) > 1
         if res.kind == KIND_NAMED:
             counts.sides_named += 1
+            counts.sides_superior_partial += int(res.methods == (SUPERIOR_PARTIAL,))
             credited = 0.0
-            for gid, w in res.commanders:
+            for (gid, w), method in zip(res.commanders, res.methods, strict=True):
                 tally.included[gid] += 1
                 tally.effective[gid] += w
                 credited += w
+                (tally.via_superior if method == SUPERIOR_PARTIAL else tally.via_other).add(gid)
             if merged_camp:
                 _count_camp_share(counts, credited)
                 # Commanders of a merged member that was not itself creditable.
@@ -463,7 +549,9 @@ def _tally_row(row: _Row, counts: ModelCounts, tally: _Tally) -> None:
             continue
         if merged_camp:
             _count_camp_share(counts, 0.0)
-        if res.kind == KIND_UNKNOWN:
+        if res.subordinate_share > 0.0:
+            counts.sides_subordinate_latent += 1
+        elif res.kind == KIND_UNKNOWN:
             counts.sides_unknown += 1
         else:
             counts.sides_unattributed += 1
@@ -508,7 +596,7 @@ def build_design(sides: Sequence[SideInput], params: DesignParams | None = None)
 
     for battle_id in sorted(by_battle):
         group = sorted(by_battle[battle_id], key=lambda s: s.side_id)
-        reason = _exclusion_reason(group, counts)
+        reason = _exclusion_reason(group, counts, params)
         if isinstance(reason, str):
             setattr(counts, reason, getattr(counts, reason) + 1)
             if reason == "battles_campaign":
@@ -521,6 +609,7 @@ def build_design(sides: Sequence[SideInput], params: DesignParams | None = None)
         rows.append(reason)
         _tally_row(reason, counts, tally)
 
+    counts.generals_superior_only = len(tally.via_superior - tally.via_other)
     return _assemble(rows, counts, tally, params)
 
 
@@ -536,6 +625,7 @@ def _assemble(
     side_kind = np.zeros(2 * n, dtype=np.int64)
     unknown_share = np.zeros(2 * n)
     unattributed_share = np.zeros(2 * n)
+    subordinate_share = np.zeros(2 * n)
     side_members: list[tuple[int, ...]] = []
     cmd_side: list[int] = []
     cmd_general: list[int] = []
@@ -550,6 +640,7 @@ def _assemble(
             side_kind[side_index] = camp.resolved.kind
             unknown_share[side_index] = camp.resolved.unknown_share
             unattributed_share[side_index] = camp.resolved.unattributed_share
+            subordinate_share[side_index] = camp.resolved.subordinate_share
             side_members.append(camp.members)
             for (gid, w), method in zip(
                 camp.resolved.commanders, camp.resolved.methods, strict=True
@@ -601,6 +692,7 @@ def _assemble(
         side_kind=side_kind,
         side_unknown_share=unknown_share,
         side_unattributed_share=unattributed_share,
+        side_subordinate_share=subordinate_share,
         side_sign=np.tile(np.array([1.0, -1.0]), n),
         cmd_side=np.array(cmd_side, dtype=np.int64),
         cmd_general=np.array(cmd_general, dtype=np.int64),

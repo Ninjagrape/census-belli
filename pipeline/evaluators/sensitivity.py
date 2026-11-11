@@ -326,6 +326,28 @@ def _side_transform(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | 
     return _refit_sides(spec, sides, counts, inputs)
 
 
+def _design_params(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | None:
+    """Rebuild the design from the same sides under changed DesignParams.
+
+    The superior_* variants change how superior_partial (and, for
+    superior_unclear_too, unclear rule_single) sides enter the likelihood, so
+    they refit; with w = 0 the battle set and replacement population change.
+    """
+    params = dataclasses.replace(_subset_design_params(inputs), **dict(spec.options))
+    design = build_design(inputs.sides, params)
+    if designs_equivalent(inputs.design, design):
+        return None
+    if design.n_battles == 0:
+        raise ValueError("no battles remain under these design parameters")
+    x_diffs = round_x_diffs(design, inputs.rounds[: inputs.n_rounds])
+    counts = {
+        "sides_superior_partial": design.counts.sides_superior_partial,
+        "sides_subordinate_latent": design.counts.sides_subordinate_latent,
+        "generals_superior_only": design.counts.generals_superior_only,
+    }
+    return _fitted(spec.name, design, x_diffs, inputs, counts)
+
+
 def _battle_filter(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | None:
     if "min_quality" in spec.options:
         sides, counts = apply_battle_filter(
@@ -476,6 +498,8 @@ def _dispatch(
         return _battle_filter(spec, inputs)
     if spec.kind == "design_transform":
         return _design_transform(spec, inputs)
+    if spec.kind == "design_params":
+        return _design_params(spec, inputs)
     if spec.kind == "x_source":
         if spec.name == IMPUTED_SUBSET_NAME:
             return _x_source_imputed(spec, inputs)

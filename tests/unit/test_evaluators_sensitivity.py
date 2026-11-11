@@ -63,6 +63,11 @@ def test_sensitivity_reports_every_variant_status_and_shares_one_seed(
         "war_power_low": "ok",
         "war_power_high": "ok",
         "rule_single_half": "ok",
+        # The fixture has no superior_partial or unclear sole-commander rows, so the
+        # refit design equals the baseline.
+        "superior_zero": "no_op",
+        "superior_half": "no_op",
+        "superior_unclear_too": "no_op",
         "war_density_component": "ok",
     }
     flat = next(v for v in result.variants if v.spec.name == PRIORS)

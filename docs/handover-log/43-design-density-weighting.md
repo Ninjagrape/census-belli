@@ -321,6 +321,10 @@ whose credited children are fragments (Bulge?); flag Berlin and Kursk.
   LLM batch only after. `rule_single_half` variant ships meanwhile.
 - `density_ref` = 30.0 (the measured value).
 
+**Follow-up 2026-11-11 (§44):** cavalry no-offset merged (f7ead45, BMR GO);
+wars de-duplication merged (9bd3128, apply pending sign-off); rule_single W < 1
+brief and its review are in handover-log §44.
+
 **rule_single finding (blocks the classify-only fix).** A sole commander's
 weight cannot be cut below 1 today: `validate_side` requires weights to sum to
 1, and `_classify_side` (pipeline/modelers/design.py) renormalises a named

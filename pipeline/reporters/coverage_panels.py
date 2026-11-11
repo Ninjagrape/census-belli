@@ -37,7 +37,15 @@ logger = structlog.get_logger()
 CREDIT_TOP: Final[int] = 25
 CONTRACTION_LINE: Final[float] = 0.25
 OTHER_METHOD: Final[str] = "other"
-ATTRIBUTION_METHODS: Final[tuple[str, ...]] = ("llm", "rule_single", "default_split", "manual")
+# superior_partial is listed so a superior's partial credit is not folded into
+# 'other' (handover-log 44).
+ATTRIBUTION_METHODS: Final[tuple[str, ...]] = (
+    "llm",
+    "rule_single",
+    "superior_partial",
+    "default_split",
+    "manual",
+)
 # Panel key to the PNG it is drawn into.
 PANEL_FILES: Final[dict[str, str]] = {
     "timeline": "coverage_timeline.png",

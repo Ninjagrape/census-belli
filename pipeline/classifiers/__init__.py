@@ -61,13 +61,22 @@ from pipeline.classifiers.records import (
     SideGroup,
     to_jsonable,
 )
-from pipeline.classifiers.requests import build_role_request, select_excerpt
+from pipeline.classifiers.requests import (
+    build_role_request,
+    build_sole_commander_request,
+    select_excerpt,
+)
 from pipeline.classifiers.roles import (
     COMMAND_ROLE_RESPONSE_SCHEMA,
     apply_llm_classification,
     classify_side_roles,
     llm_defender_flag,
     normalize_name,
+)
+from pipeline.classifiers.sole_commander import (
+    SOLE_COMMANDER_RESPONSE_SCHEMA,
+    SoleCommanderOutcome,
+    apply_sole_commander_answer,
 )
 from pipeline.classifiers.store import (
     log_unlogged_troop_totals,
@@ -86,6 +95,7 @@ __all__ = [
     "BATTLE_TYPES",
     "COMMAND_ROLE_RESPONSE_SCHEMA",
     "COMMAND_ROLES",
+    "SOLE_COMMANDER_RESPONSE_SCHEMA",
     "HTML_SUFFIXES",
     "IMPUTE_FIELDS",
     "MISSINGNESS_CLASSES",
@@ -98,11 +108,14 @@ __all__ = [
     "RoleDecision",
     "SideGroup",
     "SideLabel",
+    "SoleCommanderOutcome",
     "apply_llm_classification",
     "apply_llm_missingness",
+    "apply_sole_commander_answer",
     "besieged_place",
     "build_missingness_request",
     "build_role_request",
+    "build_sole_commander_request",
     "classify_missingness",
     "classify_side_roles",
     "extract_categories",

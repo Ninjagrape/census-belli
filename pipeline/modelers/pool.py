@@ -152,7 +152,7 @@ def rank_descending(general_ids: np.ndarray, values: np.ndarray) -> np.ndarray:
 
 # Raw skill = skill_centred + sigma_skill * z-bar, a function of quantities that
 # are already gated, so gating it again adds nothing. The common-shift direction
-# is carried by z_skill (through z-bar) and by mu_unknown / mu_unattributed,
+# is carried by z_skill (through z-bar) and by mu_unknown / mu_unattributed / mu_subordinate,
 # which stay gated; this is redundancy, not non-identification. Raw ``skill`` is
 # reported for reference only.
 _REFERENCE_VARIABLES = ("skill", "z_skill", "skill_centred")

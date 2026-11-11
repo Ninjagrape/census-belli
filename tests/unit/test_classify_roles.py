@@ -11,6 +11,7 @@ fit the schema degrades to 'unknown' plus review rather than being trusted.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pytest
 import structlog.testing
@@ -1015,3 +1016,9 @@ def test_a_rejected_answer_yields_no_flag() -> None:
     decisions = apply_llm_classification(_llm_side(), data)
 
     assert llm_defender_flag(decisions, data) is None
+
+
+def test_validate_side_accepts_a_lone_superior_partial_row_with_zero_weight() -> None:
+    decision = replace(_d(1, "theatre_commander", 0, 0.0), attribution_method="superior_partial")
+
+    assert validate_side([decision]) is None

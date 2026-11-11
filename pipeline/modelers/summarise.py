@@ -182,6 +182,7 @@ def thin_draws(draws: PosteriorDraws, keep: int) -> PosteriorDraws:
         ),
         delta_water_air=None if draws.delta_water_air is None else draws.delta_water_air[picks],
         mu_unknown=None if draws.mu_unknown is None else draws.mu_unknown[picks],
+        mu_subordinate=(None if draws.mu_subordinate is None else draws.mu_subordinate[picks]),
     )
 
 
@@ -235,6 +236,8 @@ def reduce_draws(
         term_draws["beta_def"] = draws.beta_def
     if draws.mu_unknown is not None:
         term_draws["mu_unknown"] = draws.mu_unknown
+    if draws.mu_subordinate is not None:
+        term_draws["mu_subordinate"] = draws.mu_subordinate
     if draws.delta_water_air is not None and draws.beta_force_group is not None:
         term_draws["delta_water_air"] = draws.delta_water_air
         term_draws["beta_water_air"] = draws.beta_force_group[:, 1]
@@ -300,6 +303,13 @@ def _term_summaries(reductions: Sequence[RoundReduction]) -> dict[str, dict[str,
         pooled_mu = mixture([r.term_draws["mu_unknown"][:, None] for r in reductions])[:, 0]
         corr = np.corrcoef(pooled_def, pooled_mu)[0, 1] if pooled_def.size > 1 else np.nan
         out["beta_def"]["corr_with_mu_unknown"] = float(corr)
+    if {"beta_def", "mu_subordinate"} <= names:
+        # Same diagnostic as above for the subordinate level; mu_subordinate
+        # rising towards the named skills is the sign w_sup is set too low.
+        pooled_def = mixture([r.term_draws["beta_def"][:, None] for r in reductions])[:, 0]
+        pooled_sub = mixture([r.term_draws["mu_subordinate"][:, None] for r in reductions])[:, 0]
+        corr = np.corrcoef(pooled_def, pooled_sub)[0, 1] if pooled_def.size > 1 else np.nan
+        out["beta_def"]["corr_with_mu_subordinate"] = float(corr)
     return out
 
 

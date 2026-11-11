@@ -57,8 +57,10 @@ from pipeline.classifiers import (
     SideGroup,
     apply_llm_classification,
     apply_llm_missingness,
+    apply_sole_commander_answer,
     build_missingness_request,
     build_role_request,
+    build_sole_commander_request,
     classify_missingness,
     classify_side_roles,
     extract_categories,
@@ -119,6 +121,7 @@ __all__ = [
     "LazyService",
     "build_pending_missingness_requests",
     "build_pending_role_requests",
+    "build_pending_sole_commander_requests",
     "run",
 ]
 
@@ -136,6 +139,8 @@ def default_raw_root() -> Path:
 
 
 _DEFAULT_EXCERPT_MAX_CHARS: Final[int] = 6000
+_DEFAULT_SUPERIOR_WEIGHT: Final[float] = 0.25
+_DEFAULT_SOLE_MIN_CONFIDENCE: Final[float] = 0.6
 _PARAGRAPH_RE: Final = re.compile(r"\n{2,}")
 
 
@@ -301,8 +306,9 @@ def _build_request_pairs(
     spec: dict[str, Any],
     excerpt_max_chars: int,
     battle_slugs: dict[int, str | None] | None = None,
+    builder: Callable[[SideGroup, str, dict[str, Any]], LLMRequest] = build_role_request,
 ) -> list[tuple[SideGroup, LLMRequest]]:
-    """Build one command-role request per already-identified pending side.
+    """Build one request per already-identified pending side.
 
     Args:
         pending: Sides whose deterministic decision was the spec's
@@ -313,6 +319,8 @@ def _build_request_pairs(
         excerpt_max_chars: The spec's ``params.excerpt_max_chars``.
         battle_slugs: Every battle's crawl slug, keyed by battle id; preferred
             over the URL when locating the article.
+        builder: The request builder; the command-role one by default, the
+            sole-commander one for ``rule_single`` sides.
 
     Returns:
         One ``(side, request)`` pair per pending side, in the same order.
@@ -331,7 +339,7 @@ def _build_request_pairs(
             article_cache[side.battle_id] = article_text
 
         excerpt = _build_excerpt(article_text, [c.name for c in side.commanders], excerpt_max_chars)
-        pairs.append((side, build_role_request(side, excerpt, spec)))
+        pairs.append((side, builder(side, excerpt, spec)))
 
     return pairs
 
@@ -375,6 +383,64 @@ def build_pending_role_requests(
     return _build_request_pairs(pending, battle_urls, raw_root, spec, excerpt_max_chars, slugs)
 
 
+def _sole_commander_sides(
+    groups: list[SideGroup], decisions_by_side: dict[int, list[RoleDecision]]
+) -> list[SideGroup]:
+    """The sides whose final decision is a single ``rule_single`` row.
+
+    Args:
+        groups: Every side the run processes.
+        decisions_by_side: Decisions after the deterministic pass and any
+            manual override, so an overridden side is already excluded.
+
+    Returns:
+        The sides to ask the sole-commander question about, in input order.
+    """
+    return [
+        side
+        for side in groups
+        if len(decisions_by_side.get(side.side_id, [])) == 1
+        and decisions_by_side[side.side_id][0].attribution_method == "rule_single"
+    ]
+
+
+def build_pending_sole_commander_requests(
+    conn: Any,
+    raw_root: Path,
+    spec: dict[str, Any],
+    *,
+    excerpt_max_chars: int = _DEFAULT_EXCERPT_MAX_CHARS,
+) -> list[tuple[SideGroup, LLMRequest]]:
+    """Build the sole-commander request for every ``rule_single`` side.
+
+    Shared by the stage and ``scripts/llm_offline.py``'s exporter so both hash
+    identically, like :func:`build_pending_role_requests`.
+
+    Args:
+        conn: An open database connection.
+        raw_root: The ``data/raw`` directory, or a test fixture root.
+        spec: The loaded ``agents/classify.yaml``.
+        excerpt_max_chars: The spec's ``params.excerpt_max_chars``.
+
+    Returns:
+        One ``(side, request)`` pair per single-commander side no manual
+        attribution overrides, in ``side_id`` order.
+    """
+    groups = load_side_groups(conn)
+    decisions, _pending = _deterministic_roles(groups)
+    slugs = load_battle_source_slugs(conn)
+    manual_ids = overridden_side_ids(_spec_entries(spec), groups, slugs)
+    sole = [
+        side for side in _sole_commander_sides(groups, decisions) if side.side_id not in manual_ids
+    ]
+    if not sole:
+        return []
+    battle_urls = load_battle_wikipedia_urls(conn)
+    return _build_request_pairs(
+        sole, battle_urls, raw_root, spec, excerpt_max_chars, slugs, build_sole_commander_request
+    )
+
+
 def _tally_role_method(decision: RoleDecision, counts: ClassifyCounts) -> None:
     """Fold one role decision's method into the run's counters.
 
@@ -386,6 +452,9 @@ def _tally_role_method(decision: RoleDecision, counts: ClassifyCounts) -> None:
         counts.manual_attributions += 1
     elif decision.attribution_method == "rule_single":
         counts.single_commander += 1
+    elif decision.attribution_method == "superior_partial":
+        # Counted as sole_commander_superior where the answer was applied.
+        pass
     elif decision.attribution_method == "rule_roles":
         counts.rule_roles += 1
     elif decision.attribution_method == "llm":
@@ -470,6 +539,85 @@ def _resolve_pending_roles(
             _record_answer(side, response.data, resolved, defender_flags)
 
     return resolved
+
+
+def _resolve_sole_commander(
+    pairs: list[tuple[SideGroup, LLMRequest]],
+    decisions_by_side: dict[int, list[RoleDecision]],
+    conn: Any,
+    *,
+    llm_mode: str,
+    provider: str,
+    model: str,
+    service: LazyService,
+    counts: ClassifyCounts,
+    dry_run: bool,
+    offline: OfflineProvider | None,
+    superior_weight: float,
+    min_confidence: float,
+) -> None:
+    """Answer the sole-commander question for each pair and update the decisions.
+
+    Same cache and batch-file mechanics as :func:`_resolve_pending_roles`: a
+    cache miss in offline mode is exported and the side keeps ``rule_single``
+    with no verdict; a failed live call does the same.
+
+    Args:
+        pairs: ``(side, request)`` pairs for the single-commander sides.
+        decisions_by_side: Updated in place for every answered side.
+        conn: An open database connection, for the offline cache lookup.
+        llm_mode: 'offline' or 'api'.
+        provider: ``params.llm_provider``, for the hash.
+        model: ``params.llm_model``, for the hash.
+        service: The deferred LLM client, used only in 'api' mode.
+        counts: The run's counters.
+        dry_run: When True, requests are counted but never looked up or sent.
+        offline: Collects cache misses for the batch file.
+        superior_weight: ``params.superior_weight``.
+        min_confidence: ``params.sole_commander_min_confidence``.
+    """
+    for side, request in pairs:
+        counts.llm_calls += 1
+        if dry_run:
+            continue
+        data: dict[str, Any] | None = None
+        if llm_mode == "offline":
+            cached = find_completed_call(conn, request_hash(request, provider, model))
+            if cached is not None:
+                data = cached
+            elif offline is not None:
+                offline.complete(request)
+        else:
+            response = service.get().complete(
+                system=request.system,
+                user=request.user,
+                json_schema=request.json_schema,
+                schema_name=request.schema_name,
+                metadata=request.metadata,
+                max_tokens=request.max_tokens,
+                temperature=request.temperature,
+            )
+            if response.ok and response.data is not None:
+                data = response.data
+
+        outcome = apply_sole_commander_answer(
+            decisions_by_side[side.side_id],
+            data,
+            superior_weight=superior_weight,
+            min_confidence=min_confidence,
+        )
+        decisions_by_side[side.side_id] = outcome.decisions
+        if not outcome.answered:
+            counts.sole_commander_unanswered += 1
+            continue
+        counts.sole_commander_downgraded += int(outcome.downgraded)
+        verdict = outcome.decisions[0].sole_commander_verdict
+        if verdict == "directed":
+            counts.sole_commander_directed += 1
+        elif verdict == "unclear":
+            counts.sole_commander_unclear += 1
+        else:
+            counts.sole_commander_superior += 1
 
 
 def _record_answer(
@@ -1019,6 +1167,34 @@ def _run(spec: dict[str, Any], ctx: StageContext, conn: Any) -> StageOutcome | N
         defender_flags=llm_defenders,
     )
     decisions_by_side.update(resolved)
+
+    superior_weight = float(params.get("superior_weight", _DEFAULT_SUPERIOR_WEIGHT))
+    min_confidence = float(
+        params.get("sole_commander_min_confidence", _DEFAULT_SOLE_MIN_CONFIDENCE)
+    )
+    sole_pairs = _build_request_pairs(
+        _sole_commander_sides(groups, decisions_by_side),
+        battle_urls,
+        raw_root,
+        spec,
+        excerpt_max_chars,
+        slugs,
+        build_sole_commander_request,
+    )
+    _resolve_sole_commander(
+        sole_pairs,
+        decisions_by_side,
+        conn,
+        llm_mode=llm_mode,
+        provider=provider,
+        model=model,
+        service=service,
+        counts=counts,
+        dry_run=ctx.dry_run,
+        offline=offline,
+        superior_weight=superior_weight,
+        min_confidence=min_confidence,
+    )
 
     all_role_decisions = [d for decisions in decisions_by_side.values() for d in decisions]
     for decision in all_role_decisions:

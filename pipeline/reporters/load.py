@@ -61,7 +61,8 @@ _ESTIMATES = text(
 _DETAILS = text(
     "SELECT d.general_id, d.battle_id, b.name AS battle_name, b.year_astronomical, "
     "s.polity, CAST(s.outcome AS TEXT) AS side_outcome, "
-    "CAST(bc.command_role AS TEXT) AS command_role, d.attribution_weight, "
+    "CAST(bc.command_role AS TEXT) AS command_role, bc.attribution_method, "
+    "d.attribution_weight, "
     "d.war_contribution, d.win_prob_model, d.win_prob_baseline, d.actual_outcome, "
     "d.aggregation_weight, b.war_id, w.name AS war_name "
     "FROM battle_war_details d JOIN battles b ON b.battle_id = d.battle_id "
@@ -180,6 +181,7 @@ def load_battle_details(conn: Connection, run_id: int) -> dict[int, tuple[Battle
                 polity=r["polity"],
                 side_outcome=r["side_outcome"],
                 command_role=r["command_role"],
+                attribution_method=r["attribution_method"],
                 attribution_weight=_num(r["attribution_weight"]),
                 expected_war=float(r["war_contribution"]),
                 expected_score_model=_num(r["win_prob_model"]),

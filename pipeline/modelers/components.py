@@ -4,7 +4,7 @@ Nodes are the credited generals. An edge joins two generals who commanded
 opposing named sides of one included battle. Co-commanders on the same side
 are not joined: they are never compared with each other, only their weighted
 sum is. Unknown and unattributed sides are not nodes and add no edges
-(``mu_unknown`` and ``mu_unattributed`` are a soft link between components
+(``mu_unknown``, ``mu_unattributed`` and ``mu_subordinate`` are a soft link between components
 that this graph deliberately does not count).
 
 Bridges use an iterative Tarjan low-link search written here rather than
