@@ -58,6 +58,15 @@ def test_the_flag_reaches_the_design_rows() -> None:
     assert design.has_lone_branch
 
 
+def test_a_cavalry_side_beside_an_infantry_side_flags_only_the_infantry_side() -> None:
+    # Side 1 is a promoted cavalry figure (plain total), side 2 a promoted infantry figure.
+    design = _design([False, True], sides=[1, 2])
+
+    assert design.side_index[0] != design.side_index[1]
+    assert design.lone_branch_side_positions.tolist() == [int(design.side_index[1])]
+    assert design.lone_branch_rows.tolist() == [0.0, 1.0]
+
+
 def test_a_design_without_the_array_reads_as_unflagged() -> None:
     design = replace(_design([True, False, False]), lone_branch=None)
 

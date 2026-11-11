@@ -16,9 +16,10 @@ per battle, not a chain.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Final, NamedTuple
 
-__all__ = ["WarCampaign", "classify_part_of"]
+__all__ = ["WarCampaign", "classify_part_of", "war_name_key"]
 
 # Campaign words are tested first: "Western Desert campaign of the Mediterranean
 # and Middle East theatre of World War II" mentions a war but is a campaign.
@@ -30,12 +31,37 @@ _WAR_RE: Final = re.compile(
 )
 _QID_RE: Final = re.compile(r"^Q\d+$")
 
+# NFKC folds U+2011 into U+2010, so the hyphen itself is mapped as well.
+_DASH_TRANSLATION: Final = str.maketrans(
+    {"‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "−": "-"}
+)
+_WHITESPACE_RE: Final = re.compile(r"\s+")
+# Same war under a reversed name, so both spellings map to one key (handover-log §44).
+_WAR_KEY_ALIASES: Final[dict[str, str]] = {"byzantine-arab wars": "arab-byzantine wars"}
+
 
 class WarCampaign(NamedTuple):
     """The war and campaign names chosen for one battle, either may be None."""
 
     war: str | None
     campaign: str | None
+
+
+def war_name_key(name: str) -> str:
+    """Return the comparison key that makes two spellings of one war equal.
+
+    Dash variants, case, Unicode forms and runs of whitespace are folded away,
+    then known reversed names are mapped onto their canonical key.
+
+    Args:
+        name: A war name as a source gives it.
+
+    Returns:
+        A normalised key; equal keys mean the same war.
+    """
+    folded = unicodedata.normalize("NFKC", name).translate(_DASH_TRANSLATION)
+    key = _WHITESPACE_RE.sub(" ", folded).strip().casefold()
+    return _WAR_KEY_ALIASES.get(key, key)
 
 
 def _is_joined_form(name: str, others: list[str]) -> bool:

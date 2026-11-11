@@ -27,7 +27,7 @@ from pipeline.extractors.records import (
     Provenance,
     SideExtraction,
 )
-from pipeline.extractors.wars import classify_part_of
+from pipeline.extractors.wars import classify_part_of, war_name_key
 
 __all__ = [
     "OVERRIDE_SOURCE_PREFIX",
@@ -139,7 +139,7 @@ _UPDATE_BATTLE = text(
 )
 
 # wars and campaigns have no UNIQUE name, so the link is select-then-insert.
-_FIND_WAR = text("SELECT war_id FROM wars WHERE name = :name ORDER BY war_id LIMIT 1")
+_LIST_WARS = text("SELECT war_id, name FROM wars ORDER BY war_id")
 _INSERT_WAR = text("INSERT INTO wars (name) VALUES (:name) RETURNING war_id")
 _FIND_CAMPAIGN = text(
     "SELECT campaign_id FROM campaigns WHERE name = :name "
@@ -441,6 +441,16 @@ def _find_or_insert(conn: Any, find: Any, insert: Any, params: dict[str, Any]) -
     return int(row[0])
 
 
+def _find_or_insert_war(conn: Any, name: str) -> int:
+    """Return the lowest war_id whose name shares a key with ``name``, inserting when none does."""
+    key = war_name_key(name)
+    for war_id, existing in conn.execute(_LIST_WARS).fetchall():
+        if war_name_key(existing) == key:
+            return int(war_id)
+    row = conn.execute(_INSERT_WAR, {"name": name}).fetchone()
+    return int(row[0])
+
+
 def _link_war_and_campaign(conn: Any, battle_id: int, battle: BattleExtraction) -> None:
     """Write the battle's war and campaign rows and point the battle at them.
 
@@ -453,11 +463,7 @@ def _link_war_and_campaign(conn: Any, battle_id: int, battle: BattleExtraction) 
     if chosen.war is None and chosen.campaign is None:
         return
 
-    war_id = (
-        _find_or_insert(conn, _FIND_WAR, _INSERT_WAR, {"name": chosen.war})
-        if chosen.war is not None
-        else None
-    )
+    war_id = _find_or_insert_war(conn, chosen.war) if chosen.war is not None else None
     campaign_id = (
         _find_or_insert(
             conn, _FIND_CAMPAIGN, _INSERT_CAMPAIGN, {"name": chosen.campaign, "war_id": war_id}

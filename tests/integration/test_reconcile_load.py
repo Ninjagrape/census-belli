@@ -257,7 +257,9 @@ def test_a_lone_cavalry_figure_becomes_the_sides_total(conn: Connection) -> None
     troops = [r for r in reports if r.quantity == "troops"]
 
     assert [(r.reported_value, r.branch) for r in troops] == [(3_500.0, "total")]
+    assert [r.lone_branch for r in troops] == [False]
     assert counts.promoted_lone_branch == 1
+    assert counts.promoted_lone_branch_no_offset == 1
     assert counts.excluded_non_total_branch == 0
 
 

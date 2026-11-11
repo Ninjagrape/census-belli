@@ -456,20 +456,34 @@ def test_pooled_diagnostics_record_the_war_aggregation_and_its_weights(
     assert "lowest_weight_outside_densest_component" in diag
 
 
-def test_method_none_writes_unit_aggregation_weights(
-    engine: Engine, seeded: dict[str, Any], tmp_path: Path
-) -> None:
-    spec = _spec(seeded, tmp_path, war_aggregation={"method": "none"})
-    _run_committed(engine, spec)
+def _delete_runs_after(engine: Engine, last_kept_run_id: int) -> None:
+    """Remove the committed runs a test added, so later tests see only the fitted run."""
+    with engine.begin() as cleanup:
+        params = {"r": last_kept_run_id}
+        for table in ("battle_war_details", "general_skill_estimates", "model_runs"):
+            cleanup.execute(text(f"DELETE FROM {table} WHERE run_id > :r"), params)  # noqa: S608
 
+
+def test_method_none_writes_unit_aggregation_weights(
+    engine: Engine, seeded: dict[str, Any], fitted: dict[str, Any], tmp_path: Path
+) -> None:
+    del fitted
     with engine.connect() as probe:
-        weights = probe.execute(
-            text(
-                "SELECT DISTINCT aggregation_weight FROM battle_war_details WHERE run_id = "
-                "(SELECT MAX(run_id) FROM model_runs WHERE model_type = :t)"
-            ),
-            {"t": POOLED},
-        ).fetchall()
+        last_run_id = int(probe.execute(text("SELECT MAX(run_id) FROM model_runs")).scalar_one())
+    spec = _spec(seeded, tmp_path, war_aggregation={"method": "none"})
+    try:
+        _run_committed(engine, spec)
+        with engine.connect() as probe:
+            weights = probe.execute(
+                text(
+                    "SELECT DISTINCT aggregation_weight FROM battle_war_details WHERE run_id = "
+                    "(SELECT MAX(run_id) FROM model_runs WHERE model_type = :t)"
+                ),
+                {"t": POOLED},
+            ).fetchall()
+    finally:
+        # The module-scoped `fitted` run must stay the latest: other tests select by "latest".
+        _delete_runs_after(engine, last_run_id)
 
     assert [w[0] for w in weights] == [1.0]
 

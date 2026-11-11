@@ -104,11 +104,13 @@ from pipeline.reconcilers.design import (
     build_design,
 )
 from pipeline.reconcilers.load import (
+    DEFAULT_LONE_BRANCH_OFFSET_BRANCHES,
     DEFAULT_MIN_PLAUSIBLE_TROOPS,
     SPAN_ERROR_LOG_RATIO,
     SPAN_WARN_LOG_RATIO,
     classify_sides,
     load_reports,
+    validate_lone_branch_offset_branches,
     write_unfillable,
 )
 from pipeline.reconcilers.model import (
@@ -700,6 +702,9 @@ def _run_body(
         span_warn_log=float(params.get("troop_span_warn_log", SPAN_WARN_LOG_RATIO)),
         span_error_log=float(params.get("troop_span_error_log", SPAN_ERROR_LOG_RATIO)),
         exclude_campaigns=exclude_campaigns,
+        lone_branch_offset_branches=validate_lone_branch_offset_branches(
+            params.get("lone_branch_offset_branches", DEFAULT_LONE_BRANCH_OFFSET_BRANCHES)
+        ),
     )
 
     # Unfillable sides are a fact about the loaded reports, not about

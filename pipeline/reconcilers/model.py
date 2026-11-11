@@ -22,10 +22,15 @@ For observation ``i`` on the log scale::
 particular source's number differs from it.
 
 ``lone_i`` flags a troop row the loader promoted from a lone single-arm figure
-(only "3,500 cavalry") to the side's total because the side had no total report.
+(only "3,500 infantry") to the side's total because the side had no total report,
+for the branches in ``params.lone_branch_offset_branches`` (infantry and irregular by
+default; a promoted cavalry-only figure is mostly a whole cavalry force, so it enters
+as an ordinary total and is not flagged, handover-log §43 section 10).
 Such a figure under-counts the force (on corpus3 sides that have both, median
-ln(total / branch) is 1.08: cavalry 2.39, irregular 0.62, infantry 0.24), so its
-reported log value is modelled as the side's true log total minus an offset
+ln(total / branch) is 1.08: cavalry 2.39, irregular 0.62, infantry 0.24). With cavalry
+excluded (handover-log §43 section 10), the prior mean is centred between the infantry
+and irregular medians, not fitted to the 1.08 aggregate. The flagged figure's reported
+log value is modelled as the side's true log total minus an offset
 ``d_lone_branch[k] ~ TruncatedNormal(log 1.5, 0.6, lower=0)``, one per promoted side
 ``k`` (dims ``lone_side``; all flagged rows of a side share its ``d_k``). The variable
 exists only when some row is flagged, so a fit with no promotion is unchanged.

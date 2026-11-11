@@ -156,11 +156,13 @@ class Report:
         range_var: Extra observation variance on the log scale, nonzero only for
             a row built from a stated range (see
             :func:`pipeline.reconcilers.claims.merge_range_pairs`).
-        lone_branch: True for a single-arm figure (infantry, cavalry or
-            irregular) the loader promoted to ``branch="total"`` because its
-            side had no total report. Such a figure under-counts the force, so
-            the troop model subtracts a per-side offset (``d_lone_branch``)
-            from its location.
+        lone_branch: True for a single-arm figure the loader promoted to
+            ``branch="total"`` because its side had no total report, when its
+            branch is one of ``params.lone_branch_offset_branches`` (infantry
+            and irregular by default). Such a figure under-counts the force,
+            so the troop model subtracts a per-side offset (``d_lone_branch``)
+            from its location. Promoted branches outside that set (cavalry by
+            default) are ordinary totals with this False.
     """
 
     report_id: int
@@ -231,6 +233,7 @@ class ReconcileCounts:
     excluded_non_total_branch: int = 0
     excluded_naval: int = 0
     promoted_lone_branch: int = 0
+    promoted_lone_branch_no_offset: int = 0
     excluded_population_scope: int = 0
     excluded_superseded_by_modern: int = 0
     excluded_superseded_by_override: int = 0
@@ -270,6 +273,7 @@ class ReconcileCounts:
             "excluded_non_total_branch": self.excluded_non_total_branch,
             "excluded_naval": self.excluded_naval,
             "promoted_lone_branch": self.promoted_lone_branch,
+            "promoted_lone_branch_no_offset": self.promoted_lone_branch_no_offset,
             "excluded_population_scope": self.excluded_population_scope,
             "excluded_superseded_by_modern": self.excluded_superseded_by_modern,
             "excluded_superseded_by_override": self.excluded_superseded_by_override,

@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
@@ -98,6 +98,46 @@ DEFAULT_MIN_PLAUSIBLE_TROOPS: Final[float] = 100.0
 # by its own exclusion.
 _PROMOTABLE_BRANCHES: Final[frozenset[str]] = frozenset({"infantry", "cavalry", "irregular"})
 _BLOCKING_BRANCH: Final[str] = "other"
+
+# Promoted branches that also get the model's under-count offset
+# (params.lone_branch_offset_branches). Cavalry-only sides are mostly whole
+# cavalry forces (raids and cavalry actions), so an upward offset is wrong for
+# them (handover-log §43 section 10).
+DEFAULT_LONE_BRANCH_OFFSET_BRANCHES: Final[tuple[str, ...]] = ("infantry", "irregular")
+
+
+def validate_lone_branch_offset_branches(branches: Iterable[str]) -> frozenset[str]:
+    """Check the configured offset branches are promotable ones.
+
+    Args:
+        branches: Branch names from ``params.lone_branch_offset_branches``.
+
+    Returns:
+        The branches as a frozenset.
+
+    Raises:
+        ValueError: If any branch is not one of the promotable branches.
+    """
+    if branches is None:
+        raise ValueError("lone_branch_offset_branches must be a list of branches, got None")
+    if isinstance(branches, str):
+        raise ValueError(
+            f"lone_branch_offset_branches must be a list of branches, got the string {branches!r}"
+        )
+    try:
+        chosen = frozenset(branches)
+    except TypeError as exc:
+        raise ValueError(
+            f"lone_branch_offset_branches must be a list of branches, got {branches!r}"
+        ) from exc
+    unknown = chosen - _PROMOTABLE_BRANCHES
+    if unknown:
+        raise ValueError(
+            f"lone_branch_offset_branches {sorted(unknown)} not among promotable branches "
+            f"{sorted(_PROMOTABLE_BRANCHES)}"
+        )
+    return chosen
+
 
 # Span guard bounds (params.troop_span_warn_log / troop_span_error_log), in log
 # units: ln(max / min) of a side's kept point totals. e (ratio 2.72) is more
@@ -486,16 +526,20 @@ def _promote_lone_branches(
     candidates: list[Report],
     mixed_sides: set[int],
     counts: ReconcileCounts,
+    offset_branches: Iterable[str] = DEFAULT_LONE_BRANCH_OFFSET_BRANCHES,
 ) -> list[Report]:
     """Count a side's lone single-arm figure as its total.
 
     A side with no total-branch report (judged before the plausibility filter)
     whose non-total candidates all name one branch (only cavalry, only
-    infantry) gets those reports promoted to ``branch="total"`` and flagged
-    ``lone_branch``, which the troop model reads as a figure that under-counts
-    the force. Two or more distinct branches are left excluded, since
-    summing them risks double counting. Candidates that stay out are counted as
-    ``excluded_non_total_branch``; promoted ones as ``promoted_lone_branch``.
+    infantry) gets those reports promoted to ``branch="total"``. Only when the
+    branch is in ``offset_branches`` are they also flagged ``lone_branch``,
+    which the troop model reads as a figure that under-counts the force; other
+    promoted branches (cavalry by default) enter as ordinary totals. Two or
+    more distinct branches are left excluded, since summing them risks double
+    counting. Candidates that stay out are counted as
+    ``excluded_non_total_branch``; promoted ones as ``promoted_lone_branch``
+    (plus ``promoted_lone_branch_no_offset`` when no offset applies).
 
     Args:
         reports: Reports that passed the per-row rules (totals).
@@ -504,10 +548,16 @@ def _promote_lone_branches(
             makes their branch set non-singular. Equipment rows (artillery,
             armour, air) do not count.
         counts: Counters to accumulate into.
+        offset_branches: Promoted branches that get ``lone_branch=True``
+            (``params.lone_branch_offset_branches``).
 
     Returns:
         The promoted reports, ready for the remaining plausibility rules.
+
+    Raises:
+        ValueError: If ``offset_branches`` names a non-promotable branch.
     """
+    offset_set = validate_lone_branch_offset_branches(offset_branches)
     # Before the plausibility filter: a side whose total report is later dropped
     # as implausible still has a total report and is not promoted.
     sides_with_total = {r.side_id for r in reports}
@@ -520,16 +570,20 @@ def _promote_lone_branches(
         if side_id in sides_with_total or side_id in mixed_sides or len(branches) != 1:
             counts.excluded_non_total_branch += len(side_reports)
             continue
+        has_offset = next(iter(branches)) in offset_set
         for report in side_reports:
             logger.info(
                 "reconcile_lone_branch_promoted",
                 side_id=side_id,
                 battle_id=report.battle_id,
                 branch=report.branch,
+                offset_applies=has_offset,
                 value=report.reported_value,
             )
-            promoted.append(replace(report, branch=_TOTAL_BRANCH, lone_branch=True))
+            promoted.append(replace(report, branch=_TOTAL_BRANCH, lone_branch=has_offset))
         counts.promoted_lone_branch += len(side_reports)
+        if not has_offset:
+            counts.promoted_lone_branch_no_offset += len(side_reports)
     return promoted
 
 
@@ -539,6 +593,7 @@ def _build_troop_reports(
     *,
     min_plausible_troops: float,
     exclude_campaigns: bool = True,
+    lone_branch_offset_branches: Iterable[str] = DEFAULT_LONE_BRANCH_OFFSET_BRANCHES,
 ) -> list[Report]:
     """Load, filter and classify every troop report.
 
@@ -548,6 +603,8 @@ def _build_troop_reports(
         min_plausible_troops: Floor below which a value is not an army's
             strength; see :mod:`pipeline.reconcilers.plausibility`.
         exclude_campaigns: Skip reports of ``battle_type='campaign'`` battles.
+        lone_branch_offset_branches: Promoted branches that get the model's
+            under-count offset; see :func:`_promote_lone_branches`.
 
     Returns:
         Usable troop :class:`Report` instances, with ``claim_regime`` and
@@ -630,7 +687,10 @@ def _build_troop_reports(
             )
         )
 
-    reports = [*reports, *_promote_lone_branches(reports, candidates, mixed_sides, counts)]
+    promoted = _promote_lone_branches(
+        reports, candidates, mixed_sides, counts, lone_branch_offset_branches
+    )
+    reports = [*reports, *promoted]
     # After the per-row rules and the component rule, so every counter below
     # describes the reports the model will actually see.
     reports = filter_troop_reports(reports, counts, min_plausible_troops=min_plausible_troops)
@@ -736,6 +796,7 @@ def load_reports(
     span_warn_log: float = SPAN_WARN_LOG_RATIO,
     span_error_log: float = SPAN_ERROR_LOG_RATIO,
     exclude_campaigns: bool = True,
+    lone_branch_offset_branches: Iterable[str] = DEFAULT_LONE_BRANCH_OFFSET_BRANCHES,
 ) -> list[Report]:
     """Load every usable troop and casualty report as :class:`Report` records.
 
@@ -768,6 +829,8 @@ def load_reports(
         exclude_campaigns: Exclude every troop and casualty report of a battle
             whose ``battle_type`` is ``campaign`` (``params.exclude_campaigns``).
             Counted in ``excluded_campaign``.
+        lone_branch_offset_branches: Promoted branches flagged ``lone_branch``
+            (``params.lone_branch_offset_branches``).
 
     Returns:
         Every usable report, troops and casualties together, each with
@@ -780,6 +843,7 @@ def load_reports(
         counts,
         min_plausible_troops=min_plausible_troops,
         exclude_campaigns=exclude_campaigns,
+        lone_branch_offset_branches=lone_branch_offset_branches,
     )
     _record_span_findings(
         conn,
@@ -804,6 +868,7 @@ def load_reports(
         excluded_non_total_branch=counts.excluded_non_total_branch,
         excluded_naval=counts.excluded_naval,
         promoted_lone_branch=counts.promoted_lone_branch,
+        promoted_lone_branch_no_offset=counts.promoted_lone_branch_no_offset,
         excluded_population_scope=counts.excluded_population_scope,
         excluded_superseded_by_modern=counts.excluded_superseded_by_modern,
         excluded_superseded_by_override=counts.excluded_superseded_by_override,
