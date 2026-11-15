@@ -290,3 +290,165 @@ existing rows. Must be applied before refit 8 (§43 section 9).
   named-skill mean means w_sup is too low.
 - **User decision:** no refit this session; refit 8 runs from classify after
   the batch and the audit, so it is one refit, not two.
+
+## 12. Batch, A3 and audit on corpus3 (2026-11-14)
+
+- Backup `data/backups/general_war_corpus3_20261111_pre_0012.dump` (4.26 MB,
+  pg_restore -l OK). `alembic upgrade head` applied **two** migrations: 0011
+  (`battle_war_details.aggregation_weight`, density weighting, was missing on
+  corpus3) and 0012. Head f2a3b4c5d6e7.
+- Classify offline exported 1,759 requests
+  (`data/corpus3/llm_requests/classify_20261111T062951Z.jsonl`): 1,670
+  sole_commander, 88 missingness, 1 command_role. 119 Sonnet chunks, all valid,
+  1,759 imported, 0 errors. Workers that hit the 5-hour limit had already
+  written their files.
+- Answers: 1,425 directed, 215 unclear, 30 superior (29 at conf >= 0.6). The
+  answer field is `tactical_role`. 29/30 evidence quotes are verbatim in the
+  excerpt; Averasborough (Sherman) has "..." elisions (verdict still right).
+- Classify re-run (log `data/corpus3/logs/corpus3_classify_sole_rerun_20261114.log`):
+  exit 0; sole_commander directed 1,425, unclear 216, superior 29, downgraded 1
+  (Blue Springs 0.55). `attribution_weights_sum` passes (A4). Warning
+  `all_commanders_classified` 564 (> 200): command_role unknown, probably the
+  471 default-split multi-commander sides; not checked against refit 7.
+- **A3 `--db`: exit 0.** Overall win 1.3% vs loss 1.7% (+0.4 pts); early modern
+  -12.5 pts but only 17 sides (< 20, ignored). Verdicts stay per battle.
+- historiography-reviewer (Sonnet) audited all 29:
+  `44-drafts/sole_commander_audit_20261114.md`. KEEP 20, FALSE CUT 4, UNSURE 5.
+- **User sign-off (2026-11-14), now in config/overrides.yaml (507 entries):**
+  ov-0710..0713 `sole_commander_verdict: directed` (Kloster Kampen: the listed
+  Duke of Brunswick is the Erbprinz; Brownsville AR Marmaduke; Wauhatchie
+  Jenkins; Wolkowisk Reynier, a stop-gap to delete once resolve links
+  Schwarzenberg). ov-0701/0702 replaced in place: Beauregard
+  superior_not_directing 0.25 at Chester Station and Swift Creek (Swift Creek
+  note fixed: Bushrod Johnson and Hagood fought it). ov-0714/0715
+  `commander_link: none`: Desgarceaux wrongly linked to Marshal Contades (action
+  of 23 Apr 1794), Contades at Grünberg 1761. UNSURE cuts stand (Dodge at Rome
+  Cross Roads, Crook at Amelia Springs, Dettingen, El Arish, Ashley's Mills).
+- Because of the commander_link changes, refit 8 must start at **resolve**,
+  not classify.
+- Audit findings for later (not fixed):
+  1. Resolve drops title/surname-only infobox names as `non_person`
+     (Wellington, Noailles, Gramont, Richelieu, Schwarzenberg, Archduke John,
+     Baird by a wrong-man lifespan guard), so "sole listed" is often "sole
+     resolved" and 0.75 goes to `mu_subordinate` instead of a named general.
+     19 sole-verdict sides have the survivor at infobox_order > 0; 8 directed
+     ones (Beaumont, Epierre, Galveston, High Bridge, Hondschoote, Villinghausen,
+     Pelium, San Sebastian) were not audited. Highest-value fix.
+  2. Prompt over-cuts one level down (its brigade example licenses cutting a
+     division or corps commander) and reads nominal "overall command" as
+     direction.
+  3. The prompt shows the canonical name, not the infobox mention (caused the
+     Kloster Kampen misread).
+  4. `pipeline/classifiers/sole_commander.py` checks only that evidence is
+     non-empty; add a substring check per "..." segment.
+  5. Recall is low (Chester Station answered unclear despite the Ransom
+     sentence). False-cut rate 4/29 (14%), up to 9/29 if every UNSURE is wrong.
+  6. Stoneman's 1863 Raid is a raid, a candidate for exclusion (ov-0613
+     precedent); Kohima date is a parse default (1944-01-01); Wolkowisk date
+     has month precision.
+
+## 13. Refit 8 (2026-11-14, in progress)
+
+- Backup `data/backups/general_war_corpus3_20261114_pre_refit8.dump`.
+- Attempt a: resolve deferred 6 requests (`resolve_20261114T035608Z.jsonl`),
+  answered by one Haiku worker, valid 6/6, imported 6. Spot-check: Georgy
+  Zakharov (Battle of Moscow, Bryansk Front) linked to Q2041613, the 1908 air
+  force general; the Bryansk Front commander is Georgy Fyodorovich Zakharov
+  (1897-1957), not among the candidates. Needs a `commander_link` override
+  (draft for sign-off). "Charles John" at Großbeeren (Bernadotte, Crown Prince
+  of Sweden) came back NEW_ENTITY: check for a duplicate of his existing general.
+- Footgun: `scripts.llm_offline split --skip-answered` checks the default
+  `general_war` DB unless DATABASE_URL points at corpus3.
+- Attempt b: resolve gate `overrides_applied` failed on ov-0126 (extract now
+  labels the Quatre Bras coalition side `Seventh Coalition:`). The same entry
+  was unmatched in refit 7, hidden because resolve gates were skipped while
+  requests were deferred. Retargeted; meaning unchanged.
+- Attempt c (`corpus3_refit8c_20261114.log`): resolve passes every gate,
+  overrides 367/367, `probable_duplicate_generals` 8 (warning).
+- Classify deferred 28 (24 missingness, 2 command_role: Namwon, Ulsan, both
+  needs_review; 2 sole_commander: Sutherland's Station directed, Second Mesilla
+  unclear), Sonnet, imported 28. Classify..report: `corpus3_refit8d_20261114.log`,
+  rc=0, finished 2026-11-15 17:12.
+- **Refit 8 = reconcile run 53, model run 76** (imputation 20 rounds, 1,522
+  battles, 2,856 generals). max_rhat 1.0042, min ESS 1391, 0 divergences;
+  evaluate 5/5 folds, ranking_stability passes; every report gate passes (489
+  headline). Warnings: all_commanders_classified 573 (new vs refit 7, only the
+  field_commanders_only variant reads it, overlap 20/20), distributional_check,
+  PPC category, FMI (Yi Sun-sin 0.435), 25 of top 50 outside main component
+  (29). The 15.5 h model stage is a 13 h 46 min host sleep in round 13, not
+  sampling (rounds ~5 min).
+- Watch list: beta_def -0.389 (refit 7 -0.383), corr with mu_unknown -0.030,
+  with mu_subordinate 0.023; sides_superior_partial 24 (25 rows; one probably
+  in an excluded battle), generals_superior_only 10; d_lone_branch n_sides
+  62 -> 34; promoted_lone_branch 87, no offset 38. superior_zero/half/unclear_too
+  top-20 overlap 19/19/18. ACW in top 50 17 -> 11; Beauregard 10 -> 18,
+  Burnside 19 -> 42, Forrest 6 -> 10.
+- **BMR (Opus, run as general-purpose with the spec; the agent type was not
+  registered this session): GO with changes, no blocker.** MEDIUM: mu_*
+  posteriors never written (`_defender_term_summary` writes only beta_def,
+  stages/model.py:508; mu_unattributed not in term_draws, summarise.py:235-242),
+  so mu_subordinate drift cannot be checked: write all term_summaries to
+  diagnostics, add mu_* to the rhat `reference` (pool.py:158), record mean named
+  skill. LOW: identify the general behind circularity top_rank_shift_max 49
+  (run 75 vs 76; MEDIUM if top 20).
+- **historiography-reviewer: fit for internal ranking, not publication.**
+  Drafts `44-drafts/refit8_overrides_draft.yaml` ov-0716..0721 (not applied,
+  need sign-off). HIGH: (1) Wellington missing at Vitoria and Nivelle
+  (title-only "Marquess of Wellington" dropped as non_person; Hamilton got
+  superior_partial at Nivelle), Talavera outcome NULL (ov-0718..0720); same drop
+  hits Archduke John at Raab, Baird at Blaauwberg: the resolve title-mention fix
+  is the top priority. (2) Khalid #2: ~20 of 32 rows are Sayf ibn Umar-tradition
+  Iraq/Ridda battles; needs a source-reliability sensitivity run. (3) Marcellus
+  #13 rests on three Livian Nola battles; sensitivity run. (4) Small samples:
+  Totila, Souham, Kray, Pellew; Nivelle stores available not engaged strength.
+  MEDIUM: probable false superior cuts Price at Westport (ov-0721), So
+  Yoshitoshi at Busan, Crittenden at Murfreesboro, Okulicz-Kozaryn at Wilno;
+  Beauregard over-credited at First Charleston Harbor / Second Fort Sumter
+  (garrison commanders fought). Data errors: Victumulae side "Cenomani", Sahay
+  credited to Belle-Isle (Broglie), Fort Pillow typed field, name "Louis Desaix,
+  relieved by Laurent Gouvion Saint-Cyr", Dunkirk siege direction,
+  Liebertwolkwitz label. Zakharov is correct in the DB (general 2899, Q846019
+  via alias) despite the cached answer; ov-0716 pins it. Bernadotte duplicate
+  general 1292 "Charles John" (Grossbeeren): ov-0717.
+
+## 14. After refit 8 (2026-11-15)
+
+- **User sign-off (2026-11-15): ov-0716..0720 applied** to config/overrides.yaml
+  (512 entries, commit 0585983). **ov-0721 (Price directed at Westport) not
+  approved**; it stays in the draft file only.
+- Worktrees made by hand from main (agent `isolation: worktree` refused the
+  tool's own worktrees with a "core.worktree redirect" error, and they branch
+  from stale origin/main anyway): `w-resolve-title` (wip/resolve-title, resolve
+  title-only mention fix + dropped-mention sweep) and `w-mu-diag` (wip/mu-diag,
+  mu_* term summaries, per-variable rhat, mean named skill).
+- **Root cause of the title drops: corpus3 has no wikilinks.**
+  `data/corpus3/processed/commanders_raw.jsonl` (2026-11-09) has 0 of 7,214
+  rows with `link_titles` (the key is absent, so the writer code predates
+  6fe50e0; corpus3 extract ran from w-c3seed). Resolve's `WikilinkLinker`
+  already makes a link-identified mention bypass the name filter, the SPARQL
+  kind check and the lifespan guard, so it never fired on corpus3. The real
+  drops are the SPARQL path ("non-human Wikidata item (noble title)") when no
+  human candidate shares a name key. Baird (split_unmatched, matched to the
+  2nd Baronet first, guard right) and Archduke John ("lifetime split of
+  'John'") are not non_person cases; wikilinks fix both.
+- Sweep (`scripts/sweep_dropped_infobox_mentions.py`, corpus3): 251 dropped
+  mentions (139 non_person, 112 commander_general_id), 86 at infobox_order 0
+  (Duke of York x3, Prince of Orange x2, Prince Ferdinand x3, Broglie x2,
+  Noailles, Schwarzenberg x2, Archduke John x4, Wellington x3, Liechtenstein,
+  Merveldt, Lasalle, ...; plus OKH/Stavka/formation rows correctly refused).
+- Step 2 code change (cab0167): only "marquess"/"marquis" added to
+  LEADING_TITLES. BMR merge diff on corpus3: exactly 4 new groups, all one
+  person (Wellington, La Romana, Campoverde, Maillebois).
+- **BMR (Opus, general-purpose with the spec): GO with changes on both.**
+  mu-diag: Rubin pooling, quantiles, correlation and gate claim verified; raw
+  uncentred skill is the right scale for mu_*. MEDIUM: raw mu_* intervals carry
+  the prior-pinned common shift, so add `mu_*_rel` = mu - per-draw mean skill
+  for drift checks. resolve-title: MEDIUM add a merge-diff check whenever
+  LEADING_TITLES changes (`scripts/diff_title_merges.py`); follow-up to
+  consider: keep the bare `X` key from `of X` out of corpus grouping (candidate
+  search only). LOW: "Marqués" not covered; extract `_RANK_WORDS` now also
+  ignores Marquis (test added).
+- **User decision (2026-11-15): refit 9 starts at extract** so corpus3 gets
+  link_titles. Expect resolve link changes against the ~170 old
+  commander_link overrides (they still win) and LLM cache misses where group
+  keys or display names change; audit resolve before reconcile.

@@ -979,10 +979,10 @@ entries:
     reviewed: {by: historiography-reviewer, "on": 2026-10-30}
   - id: ov-0126
     kind: commander_link
-    target: {battle: Battle_of_Quatre_Bras-85d71570b9, side: United Kingdom, mention: William of Orange}
+    target: {battle: Battle_of_Quatre_Bras-85d71570b9, side: "Seventh Coalition:", mention: William of Orange}
     value: Q154287
     source: "Wikidata Q154287 (William II of the Netherlands, 1792-1849)"
-    note: "Commanded I Corps in 1815 (Q154287 is William II, 1792-1849). Menin and Fleurus are the Hereditary Prince, later William I (Q2079957): ov-0135 and ov-0136. Side retargeted to the label main's extract gives (checked against the real article 2026-11-06)."
+    note: "Commanded I Corps in 1815 (Q154287 is William II, 1792-1849). Menin and Fleurus are the Hereditary Prince, later William I (Q2079957): ov-0135 and ov-0136. Side retargeted to the label main's extract gives (checked against the real article 2026-11-06), again on 2026-11-14 to the corpus3 extract label 'Seventh Coalition:' (unmatched since refit 7, hidden while resolve gates were skipped)."
     reviewed: {by: historiography-reviewer, "on": 2026-10-30}
   - id: ov-0127
     kind: commander_link
@@ -3550,19 +3550,34 @@ entries:
     reviewed: {by: lee, "on": 2026-11-11}
 
   - id: ov-0701
-    kind: commander_link
-    target: {battle: Battle_of_Chester_Station-b305215632, side: "CSA (Confederacy)", mention: "P. G. T. Beauregard"}
-    value: none
+    kind: attribution
+    target: {battle: Battle_of_Chester_Station-b305215632, side: "CSA (Confederacy)"}
+    value:
+      - general: "P. G. T. Beauregard"
+        role: theatre_commander
+        rank: 0
+        weight: 0.25
+        reports_to: null
+        sole_commander_verdict: superior_not_directing
     source: "Wikipedia, 'Battle of Chester Station', infobox"
-    note: "Beauregard was department commander; the Confederate force in the field was led by subordinates (Robert Ransom Jr., Bushrod Johnson) who are not in the corpus. Unlinked so the side is unattributed rather than credited to Beauregard. Outcome indecisive."
-    reviewed: {by: lee, "on": 2026-11-11}
+    note: "Beauregard was department commander; the Confederate force in the field was led by subordinates (Robert Ransom Jr. led at Chester Station, 10 May; Bushrod Johnson) who are not in the corpus. Kept as a superior with partial credit instead of unlinked. Outcome indecisive."
+    reviewed: {by: lee, "on": 2026-11-14}
+
   - id: ov-0702
-    kind: commander_link
-    target: {battle: Battle_of_Swift_Creek-4a5858ddf4, side: "CSA (Confederacy)", mention: "P. G. T. Beauregard"}
-    value: none
+    kind: attribution
+    target: {battle: Battle_of_Swift_Creek-4a5858ddf4, side: "CSA (Confederacy)"}
+    value:
+      - general: "P. G. T. Beauregard"
+        role: theatre_commander
+        rank: 0
+        weight: 0.25
+        reports_to: null
+        sole_commander_verdict: superior_not_directing
     source: "Wikipedia, 'Battle of Swift Creek', infobox"
-    note: "Beauregard was department commander; the Confederate force in the field was led by subordinates (Robert Ransom Jr., Bushrod Johnson) who are not in the corpus. Unlinked so the side is unattributed rather than credited to Beauregard. Outcome indecisive."
-    reviewed: {by: lee, "on": 2026-11-11}
+    note: "Beauregard was department commander; the fighting on the Confederate side was done by Bushrod Johnson's division and Hagood's brigade, who are not in the corpus (Ransom led at Chester Station, 10 May, not here). Beauregard may not have reached Petersburg until 10 May, after the action. Kept as a superior with partial credit instead of unlinked. Outcome indecisive."
+    reviewed: {by: lee, "on": 2026-11-14}
+
+
   - id: ov-0703
     kind: commander_link
     target: {battle: Second_Battle_of_Mesilla-08aeaa0ff0, side: Confederate States, mention: "Capt. Cleaver"}
@@ -3596,3 +3611,97 @@ entries:
     source: "Wikipedia, 'Battle of Utica' (49 BC), infobox strength1 ('10,000+ (2 legions + 500 Gallic cavalry)'); body: two legions and 500 cavalry embarked at Lilybaeum (Holmes pp. 95-96; Holland p. 318)"
     note: "The infobox total is 10,000+ and the 500 Gallic cavalry are part of it, not a separate force. The parser stored the 10,000 as a cavalry row and the 500 as a second cavalry row, so the lone-branch rule promoted the 500. Point 10,000 is a floor (the '+' is in the source). No ancient author is named for the strength figure; the body's troop numbers are from modern secondary sources."
     reviewed: {by: lee, "on": 2026-11-11}
+
+  - id: ov-0710
+    kind: attribution
+    target: {battle: Battle_of_Kloster_Kampen-39cf2d3f5d, side: Kingdom of Great Britain}
+    value:
+      - {general: Q58773, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
+    source: "Wikipedia, 'Battle of Kloster Kampen', infobox ('Duke of Brunswick' links to Charles William Ferdinand, Duke of Brunswick) and lead image caption ('Erbprinz Charles William Ferdinand of Brunswick'); section on the diversion ('dispatched a 20,000 men command by the Erbprinz of Brunswick'; 'The Prince of Brunswick ordered the allies to retreat over the Rhine')"
+    note: "The batch cut him because the article calls the army commander 'Duke Ferdinand' and the force commander 'the Erbprinz'. The linked person Q58773 (1735-1806) IS the Erbprinz: in 1760 he was the Hereditary Prince, later Duke of Brunswick (Valmy, Auerstedt). Duke Ferdinand (Q215480) is not listed in this infobox. The infobox man commanded the force and ordered the retreat."
+    reviewed: {by: lee, "on": 2026-11-14}
+
+  - id: ov-0711
+    kind: attribution
+    target: {battle: Battle_of_Brownsville_Arkansas-3f76236128, side: Confederate States}
+    value:
+      - {general: Q373590, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
+    source: "Wikipedia, 'Battle of Brownsville, Arkansas', infobox (Confederate: John Marmaduke) and battle section (Marmaduke led the forward line of about 1,300 men, laid the ambush, fell back six miles after the sabre charge; 'Walker's men never came to the aid of Marmaduke's')"
+    note: "The batch read the background sentence 'Walker was in overall command of the two forces' as proof Marmaduke did not direct. Walker's division stayed in a woodline to the rear and took no part; Marmaduke fought and directed the engagement. Walker is not in the corpus. Nominal seniority is not direction."
+    reviewed: {by: lee, "on": 2026-11-14}
+
+  - id: ov-0712
+    kind: attribution
+    target: {battle: Battle_of_Wauhatchie-c6d7d99348, side: CSA (Confederacy)}
+    value:
+      - {general: Q346272, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
+    source: "Wikipedia, 'Battle of Wauhatchie', infobox (Confederate: Micah Jenkins) and background ('He ordered Brig. Gen. Micah Jenkins's division to mount a night attack'; Law's and Robertson's brigades assigned to block Hooker, Bratton's brigade to assault Wauhatchie Station)"
+    note: "The batch cut him because his own brigade was led by Colonel Bratton. Jenkins commanded the division that carried out the night attack (Bratton at Wauhatchie Station, Law and Robertson blocking), so Bratton led one brigade of the force Jenkins directed. Longstreet ordered the operation from Lookout Mountain and is not described as on the field. The article does not place Jenkins on the ground; the call rests on his being the division commander of the attacking force, and the night attack was commonly criticised as poorly coordinated by Jenkins (Cozzens, The Shipwreck of Their Hopes, not re-checked this session)."
+    reviewed: {by: lee, "on": 2026-11-14}
+
+  - id: ov-0713
+    kind: attribution
+    target: {battle: Battle_of_Wolkowisk-bd637516a2, side: Austrian Empire}
+    value:
+      - {general: Q251103, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
+    source: "Wikipedia, 'Battle of Wolkowisk', infobox (Schwarzenberg and Reynier on the Franco-Austrian-Saxon side) and body (Sacken 'driven off Jean Reynier's troops in a night attack' on 14 November; Schwarzenberg marched to Wolkowisk and the Austrians attacked on 16 November)"
+    note: "Stop-gap. The batch said Schwarzenberg led the combined force, which is true, and concluded Reynier did not direct, which does not follow: Reynier commanded the VII (Saxon) Corps that Sacken attacked first and he directed it, under Schwarzenberg's overall command. He is a subordinate corps commander, not a superior absent from the action. resolve dropped Schwarzenberg (non_person) so Reynier is the only linked man; full credit overstates his share. Preferred fix: link Schwarzenberg by a resolve override and let the two-commander rules split the credit; then delete this entry. Also the battle's date is wrong in the DB (1812-11-01 to 1812-11-16, precision month; the article gives 14-16 November)."
+    reviewed: {by: lee, "on": 2026-11-14}
+
+  - id: ov-0714
+    kind: commander_link
+    target: {battle: Action_of_23_April_1794-88a0ca6874, side: France, mention: "Georges Desgarceaux"}
+    value: none
+    source: "Wikipedia, 'Action of 23 April 1794', infobox commander ('Georges Desgarceaux (KIA)', French frigate squadron)"
+    note: "resolve linked the mention to Louis Georges Erasme de Contades (Q454837), a land marshal born 1704, by corpus_fuzzy score 85.5. Desgarceaux was a naval officer killed in this action; he has no Wikidata item in the corpus. Unlinked so no credit reaches Contades."
+    reviewed: {by: lee, "on": 2026-11-14}
+
+  - id: ov-0715
+    kind: commander_link
+    target: {battle: Battle_of_Gr_nberg-22d373f189, side: Kingdom of France, mention: "Louis Georges Érasme de Contades"}
+    value: none
+    source: "Wikipedia, 'Battle of Grünberg', infobox (lists Contades) and body (French force led by Choiseul-Stainville)"
+    note: "The infobox lists Contades, but he had been out of the German command since Minden (1759); Choiseul-Stainville led the French at Grünberg (21 March 1761). Unlinked so the side is unattributed rather than credited to Contades. Alternative: link Choiseul-Stainville by a resolve override."
+    reviewed: {by: lee, "on": 2026-11-14}
+
+  - id: ov-0716
+    kind: commander_link
+    target: {battle: Battle_of_Moscow-9e9da67ccf, side: Soviet Union, mention: "Georgy Zakharov"}
+    value: Q846019
+    source: "Wikidata Q846019 (Georgiy Zakharov, 'Soviet general (1897-1957)', ru: Захаров, Георгий Фёдорович); Wikipedia, 'Battle of Moscow', infobox (Bryansk Front: Georgy Zakharov)"
+    note: "The cached resolve answer (Haiku, 2026-11-14) picked Q2041613, the air force general born 1908; Q846019 was not among its candidates. Refit 8 actually landed the mention on general_id 2899 (Q846019) through the corpus alias, so the DB is right today, but only by alias order. This pins it. G. F. Zakharov commanded the Bryansk Front Oct-Nov 1941. No ranking effect at present: Battle of Moscow is battle_type campaign and has no battle_war_details rows."
+    reviewed: {by: lee, "on": 2026-11-15}
+
+  - id: ov-0717
+    kind: commander_link
+    target: {battle: Battle_of_Gro_beeren-57e943ac67, side: Kingdom of Prussia, mention: "Charles John"}
+    value: Q52927
+    source: "Wikipedia, 'Battle of Großbeeren', infobox (Charles John, Crown Prince of Sweden, Army of the North; Bülow); Wikidata Q52927 (Charles XIV John, 1763-1844)"
+    note: "Same defect as ov-0031 at Leipzig. Resolve answered NEW_ENTITY (candidates were a botanist and a mathematician) and the mention sits on corpus-local general_id 1292 'Charles John' (no Q-id, this one battle, weight 0.35 supreme_commander), split from Bernadotte's general_id 451 (Q52927, rank 27). Linking per battle rather than a general_merge of the bare name."
+    reviewed: {by: lee, "on": 2026-11-15}
+
+  - id: ov-0718
+    kind: commander_link
+    target: {battle: Battle_of_Vitoria-30aa7ff24b, side: UKGBI, mention: "Marquess of Wellington"}
+    value: Q131691
+    source: "Wikipedia, 'Battle of Vitoria', infobox commander2 ('[[Arthur Wellesley, 1st Duke of Wellington|Marquess of Wellington]]', listed first and bolded)"
+    note: "Resolve dropped the title-only mention as non_person (section 12 finding 1). Wellington, who planned and directed Vitoria, has no row; the side is a default split of 1/7 each to Morillo, Hill, Graham, Cole, Longa, Picton and Alava, and none of them gets a battle_war_details row. After linking, classify must re-run on this side (Wellington field_commander, the rest subordinate). Lord Dalhousie is also dropped (non-critical)."
+    reviewed: {by: lee, "on": 2026-11-15}
+
+  - id: ov-0719
+    kind: commander_link
+    target: {battle: Battle_of_Nivelle-6921b7fe37, side: UKGBI, mention: "Marquess of Wellington"}
+    value: Q131691
+    source: "Wikipedia, 'Battle of Nivelle', infobox ('Marquess of Wellington', 'Sir John Hamilton')"
+    note: "Same non_person drop. Sir John Hamilton (Portuguese division) was left as the sole listed commander and got superior_not_directing 0.25 credit; the 0.75 went to mu_subordinate. Wellington directed Nivelle. Once linked the side has two commanders, the sole-commander verdict no longer applies, and Hamilton should classify as subordinate."
+    reviewed: {by: lee, "on": 2026-11-15}
+
+  - id: ov-0720
+    kind: outcome
+    target: {battle: Battle_of_Talavera-131dbec8a9}
+    value:
+      United Kingdom of Great Britain and Ireland: victory
+      First French Empire: defeat
+    source: "Wikipedia, 'Battle of Talavera', infobox result ('See Aftermath') and section 'Aftermath'; C. Oman, A History of the Peninsular War, vol. II (1903), ch. on Talavera (French attacks repulsed, Joseph and Jourdan withdrew); C. Esdaile, The Peninsular War (2002), tactical Allied victory followed by retreat to Portugal"
+    note: "Outcome NULL on both sides, so Talavera (Wellington's first major Spanish battle, 27-28 July 1809) is excluded from the fit. Tactical Allied victory with heavy loss and a strategic retreat; pyrrhic_victory is a defensible alternative. The Spanish (Cuesta) are on the same side label here."
+    reviewed: {by: lee, "on": 2026-11-15}

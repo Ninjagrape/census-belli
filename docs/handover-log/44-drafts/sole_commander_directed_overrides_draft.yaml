@@ -1,0 +1,72 @@
+# Draft for sign-off, NOT applied. Drafted 2026-11-14 by the §44 audit
+# (sole_commander_audit_20261114.md). Four false cuts among the 29
+# superior_not_directing verdicts of classify_20261111T062951Z.
+#
+# Each entry restores full credit to the sole linked commander and records the
+# verdict as directed (method manual, weight 1.0, the rule_single status quo).
+# The loader accepts sole_commander_verdict only on a one-commander side and
+# validate_side needs the weights to sum to 1, so weight stays 1.0.
+#
+# To apply: append these entries to config/overrides.yaml and re-run classify.
+# ids ov-0710 to ov-0713 are free (the file ends at ov-0706; ov-0701/0702 are
+# the separate Beauregard draft).
+#
+# Wolkowisk (ov-0713) is a stop-gap: the side really has two commanders and
+# resolve dropped Schwarzenberg (non_person). The better fix is a resolve
+# override linking "Schwarzenberg" at this battle, after which the side is
+# a two-commander side and this entry must be deleted (a verdict is only valid
+# on a one-commander side).
+
+version: 1
+entries:
+  - id: ov-0710
+    kind: attribution
+    target: {battle: Battle_of_Kloster_Kampen-39cf2d3f5d, side: Kingdom of Great Britain}
+    value:
+      - {general: Q58773, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
+    source: "Wikipedia, 'Battle of Kloster Kampen', infobox ('Duke of Brunswick' links to Charles William Ferdinand, Duke of Brunswick) and lead image caption ('Erbprinz Charles William Ferdinand of Brunswick'); section on the diversion ('dispatched a 20,000 men command by the Erbprinz of Brunswick'; 'The Prince of Brunswick ordered the allies to retreat over the Rhine')"
+    note: "The batch cut him because the article calls the army commander 'Duke Ferdinand' and the force commander 'the Erbprinz'. The linked person Q58773 (1735-1806) IS the Erbprinz: in 1760 he was the Hereditary Prince, later Duke of Brunswick (Valmy, Auerstedt). Duke Ferdinand (Q215480) is not listed in this infobox. The infobox man commanded the force and ordered the retreat."
+    reviewed: {by: historiography-reviewer, "on": 2026-11-14}
+
+  - id: ov-0711
+    kind: attribution
+    target: {battle: Battle_of_Brownsville_Arkansas-3f76236128, side: Confederate States}
+    value:
+      - {general: Q373590, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
+    source: "Wikipedia, 'Battle of Brownsville, Arkansas', infobox (Confederate: John Marmaduke) and battle section (Marmaduke led the forward line of about 1,300 men, laid the ambush, fell back six miles after the sabre charge; 'Walker's men never came to the aid of Marmaduke's')"
+    note: "The batch read the background sentence 'Walker was in overall command of the two forces' as proof Marmaduke did not direct. Walker's division stayed in a woodline to the rear and took no part; Marmaduke fought and directed the engagement. Walker is not in the corpus. Nominal seniority is not direction."
+    reviewed: {by: historiography-reviewer, "on": 2026-11-14}
+
+  - id: ov-0712
+    kind: attribution
+    target: {battle: Battle_of_Wauhatchie-c6d7d99348, side: CSA (Confederacy)}
+    value:
+      - {general: Q346272, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
+    source: "Wikipedia, 'Battle of Wauhatchie', infobox (Confederate: Micah Jenkins) and background ('He ordered Brig. Gen. Micah Jenkins's division to mount a night attack'; Law's and Robertson's brigades assigned to block Hooker, Bratton's brigade to assault Wauhatchie Station)"
+    note: "The batch cut him because his own brigade was led by Colonel Bratton. Jenkins commanded the division that carried out the night attack (Bratton at Wauhatchie Station, Law and Robertson blocking), so Bratton led one brigade of the force Jenkins directed. Longstreet ordered the operation from Lookout Mountain and is not described as on the field. The article does not place Jenkins on the ground; the call rests on his being the division commander of the attacking force, and the night attack was commonly criticised as poorly coordinated by Jenkins (Cozzens, The Shipwreck of Their Hopes, not re-checked this session)."
+    reviewed: {by: historiography-reviewer, "on": 2026-11-14}
+
+  - id: ov-0713
+    kind: attribution
+    target: {battle: Battle_of_Wolkowisk-bd637516a2, side: Austrian Empire}
+    value:
+      - {general: Q251103, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
+    source: "Wikipedia, 'Battle of Wolkowisk', infobox (Schwarzenberg and Reynier on the Franco-Austrian-Saxon side) and body (Sacken 'driven off Jean Reynier's troops in a night attack' on 14 November; Schwarzenberg marched to Wolkowisk and the Austrians attacked on 16 November)"
+    note: "Stop-gap. The batch said Schwarzenberg led the combined force, which is true, and concluded Reynier did not direct, which does not follow: Reynier commanded the VII (Saxon) Corps that Sacken attacked first and he directed it, under Schwarzenberg's overall command. He is a subordinate corps commander, not a superior absent from the action. resolve dropped Schwarzenberg (non_person) so Reynier is the only linked man; full credit overstates his share. Preferred fix: link Schwarzenberg by a resolve override and let the two-commander rules split the credit; then delete this entry. Also the battle's date is wrong in the DB (1812-11-01 to 1812-11-16, precision month; the article gives 14-16 November)."
+    reviewed: {by: historiography-reviewer, "on": 2026-11-14}
+
+# UNSURE verdicts where the commander is well known and the article does not
+# settle it. NOT recommended by default; uncomment only if the user prefers the
+# conservative side of the asymmetry (a false cut removes 75% of credit).
+#
+#  - id: ov-0714   # Battle of Rome Cross Roads, Grenville Dodge (Q1545724)
+#    kind: attribution
+#    target: {battle: Battle_of_Rome_Cross_Roads-3f6500950b, side: United States (Union)}
+#    value:
+#      - {general: Q1545724, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
+#
+#  - id: ov-0715   # Battle of Amelia Springs, George Crook (Q971456)
+#    kind: attribution
+#    target: {battle: Battle_of_Amelia_Springs-5c215370ca, side: United States (Union)}
+#    value:
+#      - {general: Q971456, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}

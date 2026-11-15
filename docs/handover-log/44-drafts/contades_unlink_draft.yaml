@@ -1,0 +1,24 @@
+# Draft for sign-off, NOT applied to config/overrides.yaml. Drafted 2026-11-14.
+# Two resolve identity errors that attach Contades (Q454837) to battles he was
+# not in (sole_commander_audit_20261114.md rows 7 and 8). Unlinking leaves each
+# side with its other (or no) commander. Needs resolve to be re-run.
+#
+# Grunberg (1761): the infobox lists Contades but Choiseul-Stainville led; Contades
+# was out of command in Germany from 1759. Action of 23 April 1794: resolve
+# fuzzy-linked "Georges Desgarceaux (KIA)" to Contades at score 85.5; Desgarceaux
+# commanded the French frigate squadron and was killed.
+version: 1
+entries:
+  - id: ov-0714
+    kind: commander_link
+    target: {battle: Action_of_23_April_1794-88a0ca6874, side: France, mention: "Georges Desgarceaux"}
+    value: none
+    source: "Wikipedia, 'Action of 23 April 1794', infobox commander ('Georges Desgarceaux (KIA)', French frigate squadron)"
+    note: "resolve linked the mention to Louis Georges Erasme de Contades (Q454837), a land marshal born 1704, by corpus_fuzzy score 85.5. Desgarceaux was a naval officer killed in this action; he has no Wikidata item in the corpus. Unlinked so no credit reaches Contades."
+
+  - id: ov-0715
+    kind: commander_link
+    target: {battle: Battle_of_Gr_nberg-22d373f189, side: Kingdom of France, mention: "Louis Georges Érasme de Contades"}
+    value: none
+    source: "Wikipedia, 'Battle of Grünberg', infobox (lists Contades) and body (French force led by Choiseul-Stainville)"
+    note: "The infobox lists Contades, but he had been out of the German command since Minden (1759); Choiseul-Stainville led the French at Grünberg (21 March 1761). Unlinked so the side is unattributed rather than credited to Contades. Alternative: link Choiseul-Stainville by a resolve override."

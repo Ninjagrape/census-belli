@@ -11,9 +11,25 @@ would otherwise get it wrong. Session narratives go in
 Code comments cite "handover §9.3" (a file in `docs/handover/`) and
 "handover-log §16" (a file in `docs/handover-log/`).
 
-Last updated: 2026-11-11 (late: §44 sole-commander code merged, gold eval done, floor caveats; see §000 "2026-11-11 late").
+Last updated: 2026-11-15 (refit 8 done, both reviewers; see §000 "2026-11-15").
 
 ## 000. 2026-10-29/30: corpus3 seed, overrides ov-0101..0104, crawl
+
+- **2026-11-15 (resume here; handover-log §44 section 13). Refit 8 DONE.**
+  - Refit 8 = reconcile run 53, model run 76, rc=0 (logs `data/corpus3/logs/corpus3_refit8c_20261114.log` resolve+reconcile, `corpus3_refit8d_20261114.log` classify..report). Every gate passes; warnings as refit 7 plus `all_commanders_classified` 573. Backup before it: `data/backups/general_war_corpus3_20261114_pre_refit8.dump`. ACW in top 50 17 -> 11; top 5 Napoleon, Khalid, Caesar, Hannibal, Wellington.
+  - Fixed on the way: ov-0126 retargeted to side `Seventh Coalition:` (unmatched since refit 7, hidden by skipped resolve gates). 6 resolve + 28 classify deferred requests answered and imported into corpus3.
+  - **BMR: GO with changes** (no blocker). MEDIUM: mu_* posteriors are not written to diagnostics, so mu_subordinate drift cannot be checked. **historiography: fit for internal ranking, not publication.** Top issue: resolve drops title-only infobox names (Wellington missing at Vitoria and Nivelle, Archduke John, Baird). Drafts ov-0716..0721 in `docs/handover-log/44-drafts/refit8_overrides_draft.yaml` await user sign-off.
+  - The 15.5 h model stage was a host sleep (13 h 46 min gap in round 13); keep the machine awake for long runs.
+  - Footgun: `scripts.llm_offline split --skip-answered` and the import read DATABASE_URL, so they hit the default `general_war` DB unless it points at corpus3. The `bayesian-model-reviewer` agent type may not be registered; run it as general-purpose (Opus) with `.claude/agents/bayesian-model-reviewer.md` as instructions.
+  - **Next, in order:** (1) User signs off ov-0716..0721 (Zakharov pin, Bernadotte duplicate, Wellington at Vitoria/Nivelle, Talavera outcome, Price at Westport). (2) Sonnet: resolve title-mention linking (§44 section 12 finding 1; the reviewer's highest-value fix), plus a sweep for dropped infobox_order-0 mentions. (3) Sonnet: write mu_* term summaries and per-variable rhat to model diagnostics (BMR MEDIUM). (4) Then refit 9 from resolve. Later: sensitivity runs for Sayf ibn Umar battles (Khalid) and the Livian Nola cluster (Marcellus); data errors listed in §44 section 13; evidence substring check; prompt over-cut.
+
+- **2026-11-14 (resume here; handover-log §44 section 12).**
+  - main 5b50c05 + uncommitted: `config/overrides.yaml` (ov-0701/0702 replaced in place, ov-0710..0715 added, loads 507, override unit tests 256 pass), `docs/handover-log/44-*.md`, `44-drafts/` (audit, directed draft, Contades draft). Not pushed.
+  - corpus3: backup `data/backups/general_war_corpus3_20261111_pre_0012.dump`; migrations 0011 **and** 0012 applied (0011 was missing too); sole-commander batch 1,759 requests answered and imported into llm_calls; classify re-run exit 0 (29 superior, 1 downgraded); **A3 `--db` exit 0** (+0.4 pts overall).
+  - historiography audit of all 29: KEEP 20, FALSE CUT 4 (ov-0710..0713, approved), UNSURE 5 (cuts stand). ov-0701/0702 approved as superior verdicts; ov-0714/0715 unlink Contades (approved). The DB does not yet reflect these overrides.
+  - Classify warning `all_commanders_classified` 564 > 200 (warning severity; likely pre-existing default splits, unchecked).
+  - DB helper scripts (URL from env/winreg, redacted) lived in the session scratchpad only; recreate per session.
+  - **Next, in order:** (1) Refit 8 from **resolve** (commander_link overrides changed): back up corpus3, then `python -m pipeline.orchestrator --stages resolve,reconcile,classify,impute,model,evaluate,report` with `GENERAL_WAR_DATA_ROOT=data/corpus3`, DB `general_war_corpus3`, one agent on the DB; resolve/classify should hit the llm_calls cache (if they defer, `/process-llm-batch`). (2) Read the gates (§44 section 11 BMR watch list: rhat of mu_unknown/mu_unattributed/mu_subordinate, `corr_with_mu_subordinate` vs beta_def, count of generals credited only via superior_partial; lone-branch sides drop about 30 vs refit 7). (3) bayesian-model-reviewer and historiography-reviewer on refit 8. (4) Later: resolve title-mention linking (§44 section 12 finding 1), evidence substring check, prompt over-cut one level down. Watch the intermittent reconcile same-seed test.
 
 - **2026-11-11 late (resume here; handover-log §44 sections 10-11).**
   - main c0022ca+, not pushed. Merged: sole-commander prompt (034949d), gold set `tests/fixtures/gold/sole_commander/` (883c650, 51 sides, outcome-blind labels), §44 classify half + model half (842caef), reviewer fixes + `scripts/sole_commander_symmetry.py` (52f4253), Yellow Bayou / Ruspina floor caveat in `STATIC_DISCLOSURES` (791e72c), classify integration tests updated for the new request (3b6e244).

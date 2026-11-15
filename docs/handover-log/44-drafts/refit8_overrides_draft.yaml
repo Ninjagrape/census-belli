@@ -1,0 +1,54 @@
+# Draft overrides from the refit 8 historiography review (2026-11-15).
+# NOT applied. For sign-off; copy the accepted entries into config/overrides.yaml.
+# ids continue after ov-0715 (highest ov-07xx in config/overrides.yaml).
+
+  - id: ov-0716
+    kind: commander_link
+    target: {battle: Battle_of_Moscow-9e9da67ccf, side: Soviet Union, mention: "Georgy Zakharov"}
+    value: Q846019
+    source: "Wikidata Q846019 (Georgiy Zakharov, 'Soviet general (1897-1957)', ru: Захаров, Георгий Фёдорович); Wikipedia, 'Battle of Moscow', infobox (Bryansk Front: Georgy Zakharov)"
+    note: "The cached resolve answer (Haiku, 2026-11-14) picked Q2041613, the air force general born 1908; Q846019 was not among its candidates. Refit 8 actually landed the mention on general_id 2899 (Q846019) through the corpus alias, so the DB is right today, but only by alias order. This pins it. G. F. Zakharov commanded the Bryansk Front Oct-Nov 1941. No ranking effect at present: Battle of Moscow is battle_type campaign and has no battle_war_details rows."
+    reviewed: {by: pending, "on": null}
+
+  - id: ov-0717
+    kind: commander_link
+    target: {battle: Battle_of_Gro_beeren-57e943ac67, side: Kingdom of Prussia, mention: "Charles John"}
+    value: Q52927
+    source: "Wikipedia, 'Battle of Großbeeren', infobox (Charles John, Crown Prince of Sweden, Army of the North; Bülow); Wikidata Q52927 (Charles XIV John, 1763-1844)"
+    note: "Same defect as ov-0031 at Leipzig. Resolve answered NEW_ENTITY (candidates were a botanist and a mathematician) and the mention sits on corpus-local general_id 1292 'Charles John' (no Q-id, this one battle, weight 0.35 supreme_commander), split from Bernadotte's general_id 451 (Q52927, rank 27). Linking per battle rather than a general_merge of the bare name."
+    reviewed: {by: pending, "on": null}
+
+  - id: ov-0718
+    kind: commander_link
+    target: {battle: Battle_of_Vitoria-30aa7ff24b, side: UKGBI, mention: "Marquess of Wellington"}
+    value: Q131691
+    source: "Wikipedia, 'Battle of Vitoria', infobox commander2 ('[[Arthur Wellesley, 1st Duke of Wellington|Marquess of Wellington]]', listed first and bolded)"
+    note: "Resolve dropped the title-only mention as non_person (section 12 finding 1). Wellington, who planned and directed Vitoria, has no row; the side is a default split of 1/7 each to Morillo, Hill, Graham, Cole, Longa, Picton and Alava, and none of them gets a battle_war_details row. After linking, classify must re-run on this side (Wellington field_commander, the rest subordinate). Lord Dalhousie is also dropped (non-critical)."
+    reviewed: {by: pending, "on": null}
+
+  - id: ov-0719
+    kind: commander_link
+    target: {battle: Battle_of_Nivelle-6921b7fe37, side: UKGBI, mention: "Marquess of Wellington"}
+    value: Q131691
+    source: "Wikipedia, 'Battle of Nivelle', infobox ('Marquess of Wellington', 'Sir John Hamilton')"
+    note: "Same non_person drop. Sir John Hamilton (Portuguese division) was left as the sole listed commander and got superior_not_directing 0.25 credit; the 0.75 went to mu_subordinate. Wellington directed Nivelle. Once linked the side has two commanders, the sole-commander verdict no longer applies, and Hamilton should classify as subordinate."
+    reviewed: {by: pending, "on": null}
+
+  - id: ov-0720
+    kind: outcome
+    target: {battle: Battle_of_Talavera-131dbec8a9}
+    value:
+      United Kingdom of Great Britain and Ireland: victory
+      First French Empire: defeat
+    source: "Wikipedia, 'Battle of Talavera', infobox result ('See Aftermath') and section 'Aftermath'; C. Oman, A History of the Peninsular War, vol. II (1903), ch. on Talavera (French attacks repulsed, Joseph and Jourdan withdrew); C. Esdaile, The Peninsular War (2002), tactical Allied victory followed by retreat to Portugal"
+    note: "Outcome NULL on both sides, so Talavera (Wellington's first major Spanish battle, 27-28 July 1809) is excluded from the fit. Tactical Allied victory with heavy loss and a strategic retreat; pyrrhic_victory is a defensible alternative. The Spanish (Cuesta) are on the same side label here."
+    reviewed: {by: pending, "on": null}
+
+  - id: ov-0721
+    kind: attribution
+    target: {battle: Battle_of_Westport-13f6c12cf9, side: Confederate States}
+    value:
+      - {general: Q532248, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
+    source: "Wikipedia, 'Battle of Westport', infobox (Sterling Price) and body (Price's Army of Missouri, divisions of Shelby, Fagan and Marmaduke, engaged Curtis and Pleasonton on 23 October 1864)"
+    note: "Probable false cut, same pattern as ov-0711 (division commanders fighting read as the army commander not directing). Price commanded the army on the field and ordered the retreat. The cut lowers blame for a defeat."
+    reviewed: {by: pending, "on": null}
