@@ -229,3 +229,25 @@ def test_naval_and_aerial_included_battles_are_counted() -> None:
     counts = _type_counts(design, {1: "naval", 2: "aerial", 3: "field"})
 
     assert counts == {"battles_included_naval": 1, "battles_included_aerial": 1}
+
+
+def test_stage_diagnostics_helpers_expose_mu_terms_and_their_rhat() -> None:
+    from types import SimpleNamespace
+
+    from pipeline.stages.model import _mu_convergence, _pooled_term_summaries
+
+    entry = {"mean": 0.1, "sd_sqrt_T": 0.2, "fmi": 0.0, "q025": -0.3, "q975": 0.5}
+    pooled = SimpleNamespace(
+        term_summaries={
+            "beta_def": entry,
+            "mu_unattributed": entry,
+            "beta_water_air": entry,
+        }
+    )
+    terms = _pooled_term_summaries(pooled)  # type: ignore[arg-type]
+    assert set(terms) == {"beta_def", "mu_unattributed"}
+    assert terms["beta_def"] == entry
+
+    reference = {"skill": {"max_rhat": 1.9}, "mu_unattributed": {"max_rhat": 1.01}}
+    assert _mu_convergence(reference) == {"mu_unattributed": {"max_rhat": 1.01}}
+    assert _mu_convergence(None) == {}

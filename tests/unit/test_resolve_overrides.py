@@ -324,13 +324,44 @@ def test_merges_with_no_group_or_no_target_entity_are_unmatched(tmp_path: Path) 
     assert run.decision_of("Scipio").method == "new_entity"
 
 
+def test_a_merge_whose_target_is_already_resolved_directly_is_satisfied(tmp_path: Path) -> None:
+    mention = _mention(TARGET.label)
+    run = _Run([_merge(1, "Q555", "Q7")], [mention], _Source([TARGET], [TARGET]), tmp_path)
+
+    before = run.decision_of(TARGET.label)
+    report = run.written()
+    assert report["unmatched"] == []
+    assert report["applied"]["general_merge"] == 0
+    assert [(s["id"], s["kind"]) for s in report["satisfied"]] == [("ov-0001", "general_merge")]
+    assert "Q555" in report["satisfied"][0]["reason"]
+    assert "Q7" in report["satisfied"][0]["reason"]
+    assert before.status == "linked" and before.qid == "Q7"
+    assert before.method == "exact_wikidata" and not before.override_id
+    event = next(e for e in run.logs if e["event"] == "resolve_manual_merge_satisfied")
+    assert (event["id"], event["source"], event["target"], event["groups"]) == (
+        "ov-0001",
+        "Q555",
+        "Q7",
+        1,
+    )
+
+
+def test_a_merge_with_a_source_group_is_applied_not_satisfied(tmp_path: Path) -> None:
+    run = _Run([_merge(1, "Scipio", "Q7")], [_mention("Scipio")], _Source([], [TARGET]), tmp_path)
+    report = run.written()
+    assert report["applied"]["general_merge"] == 1
+    assert report["satisfied"] == []
+
+
 def test_every_entry_is_reported_exactly_once(tmp_path: Path) -> None:
     entries = [_link(1, "Hannibal", "Q1"), _link(2, "Nobody", "none"), _merge(3, "Q404", "Q7")]
     run = _Run(entries, [_mention("Hannibal")], _Source([], [HANNIBAL, TARGET]), tmp_path)
     report = run.written()
     assert report["entries"] == 3
     assert sorted(report["entry_ids"]) == ["ov-0001", "ov-0002", "ov-0003"]
-    assert sum(report["applied"].values()) + len(report["unmatched"]) == 3
+    assert (
+        sum(report["applied"].values()) + len(report["satisfied"]) + len(report["unmatched"]) == 3
+    )
 
 
 def test_the_resolution_log_row_carries_the_override_id(tmp_path: Path) -> None:

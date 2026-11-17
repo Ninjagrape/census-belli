@@ -452,3 +452,167 @@ existing rows. Must be applied before refit 8 (§43 section 9).
   link_titles. Expect resolve link changes against the ~170 old
   commander_link overrides (they still win) and LLM cache misses where group
   keys or display names change; audit resolve before reconcile.
+- Refit 9 so far: backup `general_war_corpus3_20261115_pre_refit9.dump`;
+  processed files kept in `data/corpus3/processed_pre_refit9/`. Extract: 45,250
+  passages deferred (accepted), 8 outcome requests answered and imported;
+  link_titles on 6,662 of 7,144 commander rows (was 0 of 7,214). Resolve
+  (`corpus3_refit9b_20261115.log`): wikilinks linked 6,207, differs from name
+  match 163; 2 deferred answered and imported. **overrides_applied 153 / 371**:
+  216 general_merge unmatched ("no resolved group links to or is named X",
+  probably moot under wikilink identity, unverified) and ov-0126. Audit before
+  reconcile.
+
+## 15. Refit 9, resolve audit (2026-11-16)
+
+- **Override audit (Sonnet, re-checked by Opus):** all 217 unmatched
+  general_merge entries are moot. Every one of their 330 battle-mentions from
+  refit 8 now resolves straight to the merge target, 329 by
+  `infobox_wikilink`. None to retarget, none in conflict, none missing.
+  ov-0126 moot too (Quatre Bras side is now `United Kingdom`, wikilink
+  `William II of the Netherlands` -> Q154287).
+- **User decisions:** count moot merges as satisfied rather than retire them;
+  keep ov-0126 as a pin, retargeted to `United Kingdom`.
+- **Code (d97e221, merge of 52129ce):** `apply_merges` reports a merge
+  `satisfied` when no group resolves to its source but some group is linked
+  to its target Q-id; neither present stays `unmatched` (rot guard).
+  `OverrideReport.satisfied`, `satisfied` key in `overrides_<stage>.json`, and
+  `overrides_gate` accepts applied + satisfied. Unit 2924, ruff, mypy 171
+  clean (worktree). Integration not run.
+- **Resolve re-run** (`corpus3_refit9d_20261116.log`, rc 0, 0 deferred): every
+  gate passes; overrides commander_link 146 + general_merge 8 applied, 217
+  satisfied, 0 unmatched. 3,291 generals, 7,039 commanders, unresolved 93,
+  sides_not_in_db 8, resolution rate 0.987, Wikidata link rate 0.796. Warning
+  probable_duplicate_generals 4: Himilco, Philip (Granicus), Mago, John
+  Rodgers, all deliberate uncertain splits.
+- **Commander rows 7,214 -> 7,144:** all 70 lost rows are infobox subheadings
+  that refit 8 parsed as names (OKH:, Stavka:, Army Group Centre:, First
+  siege:, Ming:, ...) in 15 battles; no person lost. 38 more rows changed
+  side label from a subheading to the real side (La Suffel, Lutetia,
+  Okinawa, Quatre Bras, ...).
+- **Dropped-mention sweep:** 103 drops (was 251), infobox_order 0: 24 (was
+  86). Order 0 left: placeholders, deliberate override unlinks, lifespan
+  guard (Yazdegerd III at the Bridge, a child; Wehla, McLellan, Moorman),
+  Phoinix non-human.
+- **Link diff refit 8 -> 9 (per battle-mention, 7,700 keys):** same 7,065;
+  Q-id changed 18, all wikilink corrections (Vasilevsky's duplicate
+  Q57089906 -> Q150894 on 7 battles, Leopold II at Chotusitz, Fabius Maximus
+  at Arpi, Porus the Elder, Nicanor son of Parmenion, Tiberius Sempronius
+  Longus consul 218 BC, ...); corpus-local -> Q-id 502; Q-id -> corpus-local
+  8, all bad refit 8 fuzzy matches (Henry G. Leonard had been Nico van
+  Straten); gained 103. The 163 `differs_from_name_match` are only counted
+  by the code, not listed; this diff stands in for them.
+- **For historiography (refit 9 pass):** commander_link overrides vs
+  wikilinks: 57 agree, 2 differ (ov-0141 Porter, ov-0715 Contades, both
+  deliberate unlinks), 67 unmappable from logs. Worth a look: ov-0124/0125
+  Eyre Coote pair, ov-0341/0342 John Winslow, ov-0472 (rank wikilinked).
+  Granicus Amyntas maps to two Q-ids (Q482105, Q482107).
+- **Reconcile run 77** (`corpus3_refit9e_20261116.log`, 2 h 22 min): all
+  gates pass, max rhat 1.012, min ESS 615, noise 1.206; warning
+  troop_span_warnings 2 (Ruspina Pompeians, Shepherdstown Confederates).
+  Classify deferred 440 requests (new group keys after re-resolve):
+  `data/corpus3/llm_requests/classify_20261116T111803Z.jsonl`.
+
+## 16. Refit 9, classify (2026-11-16, late)
+
+- **Batch:** classify_20261116T111803Z, 440 requests in 31 Sonnet chunks,
+  all schema-valid first time, imported into corpus3 (0 errors, 0 skipped).
+  Spot-check (Waterloo UK, Austerlitz Russia, Arpi): answers follow the
+  passage, no outside knowledge.
+- **Classify first run failed the overrides gate:** ov-0102 named Prince of
+  Orange and Pirch by old local names, now linked by wikilink as Q154287 and
+  Q87952 (retargeted, same weights); ov-0713 (Wolkowisk, Reynier sole
+  directed) retired as its note prescribed, since resolve now links
+  Schwarzenberg (Q163755). Commit 2f3242c. Second run rc 0, all error gates
+  pass, warning all_commanders_classified 610.
+- **Footgun:** on a re-run served wholly from cache, classify's summary
+  reports `llm_classified 0` and a lower `needs_review` although the DB keeps
+  the LLM roles (4,845 rows `attribution_method = 'llm'`). Check the DB, not
+  the counter.
+- **For historiography (refit 9 pass), from the batch workers:**
+  - Waterloo side `United Kingdom of Great Britain and Ireland` holds the
+    Prussian commanders too (Blücher, Gneisenau, Zieten, Pirch, Bülow): the
+    whole coalition under a UK label (ov-0102 covers the weights; the label
+    is wrong for polity-level use).
+  - Wrong-side commanders: Dunkirk UK side has French names; Genoa 1746
+    lists Botta Adorno (Austrian) on the British side.
+  - High Bridge commander name carries the subheading ("April 6: Theodore
+    Read").
+  - Kvam: Eichelberger listed but absent from the text, probably misresolved.
+  - Granicus Macedon: two Amyntas and two Philip entries (ties to the
+    Amyntas Q482105/Q482107 item in section 15).
+  - Valencia: actual defence under José Caro, not listed.
+  - Venta del Pozo: Cotton and Wellington co-rank 0 at 0.5 each.
+  - Multi-phase sieges merged into one side with co-rank-0 commanders:
+    Bergisel, Barcelona, Tomaszów Lubelski, Chaves (is_defender null),
+    Ariminum and Cádiz (garrison and relief army mixed).
+  - Dyrrhachium Caesarians: Aegus and Roscillus (defectors) near-zero weight.
+
+## 17. Refit 9, model and review (2026-11-17)
+
+- **Run:** `impute,model,evaluate,report --continue-past-deferred`
+  (`corpus3_refit9h_20261116.log`), 4/4 pass, total 8 h (model 1 h 55 min,
+  evaluate 5 h 23 min). Imputation run 78 (max rhat 1.0048), **model run
+  100**: 20 rounds, 2,821 generals, max rhat 1.0051, 0 divergences;
+  circularity beta_force gap 0.060 (limit 0.066), Spearman 0.992, top-50
+  overlap 49; held-out accuracy 0.674, calibration 0.203, 5/5 folds;
+  report 514 headline (refit 8: 489), every report gate passes. Warnings:
+  distributional_check (4 eras), PPC category (defeat, victory), 23 of top
+  50 outside the main component. Backup
+  `general_war_corpus3_20261117_post_refit9.dump`.
+- **Watch list (first run with mu_*_rel):** beta_def -0.413 [-0.663,
+  -0.163] (refit 8 -0.389), |corr| with mu_* <= 0.013; mu_unknown_rel
+  -0.644 [-1.58, 0.28], mu_subordinate_rel -0.281 [-1.52, 0.93],
+  mu_unattributed_rel -0.024 [-0.74, 0.70]; mean_named_skill 0.0002, so
+  rel and raw agree to ~0.003 (keep as tripwires); mu rhat <= 1.001.
+  beta_water_air 0.765 -> 0.685.
+- **Top 50 vs refit 8:** overlap 47/50 (Pellew newly Q-linked, same man).
+  Wellington 5 -> 4 (25 -> 31 battles), Bernadotte 27 -> 18, Archduke John
+  226 -> 42 (1 -> 5), Broglie 81 -> 48 (Sahay gone, 5 legitimate battles),
+  Ferdinand of Brunswick 45 -> 33, Eugène 55 -> 32 at the same 15 battles.
+  Out: Sayf al-Dawla 36 -> 51, Reynier 47 -> 60, Kilpatrick 49 -> 52.
+- **BMR (Opus, general-purpose with the spec): GO with changes.** MEDIUM:
+  beta_force FMI 0.341 -> 0.490, between-round sd 0.072 -> 0.097,
+  circularity gap 0.041 -> 0.060 (91% of the limit); skill FMI unaffected
+  (max 0.131). Likely reconcile run 77 troop CIs; next corpus change could
+  trip the gate. Action: list battles with the most round-to-round variance
+  in imputed log force ratio (run 100 vs 76); n_imputations 40 if FMI stays
+  > 0.4. Eugène: weights unchanged; Archduke John now named in Caldiero,
+  Piave, Sacile, Raab (was anonymous), so Eugène's replacement baseline
+  dropped and his skill 0.02 -> 0.50 (sd 0.86). John and Eugène are
+  co-determined (2-2 head to head, John anchored mainly by Ampfing). PPC
+  category: the same 11 stratum exceedances as refit 8. Refit 8 LOW
+  (top_rank_shift_max 49) resolved: now 9.
+- **historiography-reviewer (Sonnet): internal yes, publication no.**
+  Section 15/16 items: Coote and Winslow overrides agree with the wikilinks
+  (now redundant, keep); ov-0472 still needed (infobox links ranks first).
+  Granicus Amyntas x2 / Philip x2 are distinct people; the problem is the
+  side's 15-way `default_split`. Waterloo: weights manual and right, polity
+  label only matters for imputation; leave. Dunkirk 1940 (outcome NULL,
+  excluded), Genoa 1746 (Botta Adorno polity), Dunkirk 1944 (Liška as
+  Canada): label errors, low impact. High Bridge prefix cosmetic (parser
+  fix: strip "Month day:"). Kvam: Kent-Lemon misresolved to Eichelberger.
+  Sieges: Barcelona, Bergisel, Tomaszów, Ariminum judgement calls; Cádiz
+  (La Peña over Graham) MEDIUM-LOW; Chaves is_defender NULL (no override
+  kind); Valencia's José Caro absent from the source; Venta del Pozo 0.5
+  each follows the article. Refit 8 HIGHs (Vitoria, Nivelle, Talavera,
+  Raab, Blaauwberg) all fixed.
+  - **HIGH F1, resolve fuzzy false links.** Checked by Opus: 55 linked
+    rows by `corpus_fuzzy`/`fuzzy_contextual`; **22 sit at exactly score
+    85.5, confidence 0.463** (the floor), e.g. Kent-Lemon -> Eichelberger,
+    Omar Abrash -> Omar Bradley (both verified in resolution_log), Dick
+    Hancock -> W. S. Hancock, V. S. Popov -> Markian Popov (field 0.7 on
+    a win), Wecker -> van Straten, several Korean names merged (Kim Ŏkch'u
+    and Kim Ŭngham -> "Kim Su"). A code guard is needed, not only
+    overrides. Unchecked: Norates, Kapitz, Zikry, Mustafa Sharba, Dorokhov,
+    Piron.
+  - **HIGH F2, `default_split` on large sides:** 120 sides / 499 rows, 13
+    sides with 11-20 commanders; Granicus gives Alexander 1/15.
+  - MEDIUM: Cádiz and Ariminum mixed garrison/relief credit; Walcheren is a
+    campaign counted as a battle (Bernadotte 0.45); Ferdinand of Brunswick
+    `rule_single` 1.0 where subordinates may have led (unverified).
+    Top-50 concerns: Bernadotte #18, Konishi #31 (rule_single wins over
+    weak opponents), Soult #8, Warren #39.
+  - Drafts **ov-0722..0736** (15 `commander_link` none for the F1
+    mislinks) in `44-drafts/refit9_overrides_draft.yaml`. Not applied.
+    The mislinks are certain; the identities in the notes are from the
+    reviewer's recall.

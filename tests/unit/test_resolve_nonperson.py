@@ -24,6 +24,7 @@ from pipeline.resolvers import (
     MentionGroup,
     ResolveCounts,
     astronomical_year,
+    candidate_keys,
     clean_surface,
     fetch_candidates,
     fetch_non_person_kinds,
@@ -368,3 +369,70 @@ def test_a_name_that_is_only_a_disambiguation_page_or_family_name_is_not_evidenc
         fetch_non_person_kinds(fetcher, ["Servilius Geminus", "Auerstedt"])  # type: ignore[arg-type]
     )
     assert kinds == {"Auerstedt": "village"}
+
+
+# ─── Title-only mentions ─────────────────────────────────────────────────────
+
+_WELLINGTON = Candidate(
+    qid="Q131691",
+    label="Arthur Wellesley, 1st Duke of Wellington",
+    aliases=("Duke of Wellington", "Wellington"),
+    birth_year=1769,
+    death_year=1852,
+)
+
+
+class _NamedSource(_Source):
+    """Serves candidates whose name keys intersect the group's, as the real source does."""
+
+    def search(self, group: MentionGroup) -> list[Candidate]:
+        keys = set(group.keys)
+        return [c for c in self.found if keys & set(candidate_keys(c))]
+
+
+def test_a_peerage_title_mention_is_matched_on_its_territorial_name() -> None:
+    # Wikidata holds "Marquess of Wellington" as a noble-title item, which used
+    # to turn the title-only infobox mention into a non-person.
+    groups = _groups("Marquess of Wellington", year=1813)
+    source = _NamedSource([_WELLINGTON], kind="noble title")
+    decisions = resolve_groups(
+        groups, source, None, threshold=85.0, margin=6.0, counts=ResolveCounts(), schema={}
+    )
+    decision = decisions[groups[0].key]
+    assert decision.method != "non_person"
+    assert (decision.status, decision.qid) == ("linked", "Q131691")
+
+
+def test_a_title_mention_nobody_matches_is_still_refused_when_wikidata_says_non_human() -> None:
+    groups = _groups("Marquess of Nowhere", year=1813)
+    decisions = resolve_groups(
+        groups,
+        _NamedSource([], kind="noble title"),
+        None,
+        threshold=85.0,
+        margin=6.0,
+        counts=ResolveCounts(),
+        schema={},
+    )
+    assert decisions[groups[0].key].method == "non_person"
+
+
+@pytest.mark.parametrize("name", ["Marquess of Wellington", "Marquis de Montcalm", "Archduke John"])
+def test_the_name_filter_lets_a_title_mention_through(name: str) -> None:
+    assert non_person_reason(name) is None
+
+
+def test_an_organisation_beside_a_title_mention_is_still_refused() -> None:
+    groups = _groups("Army of the Potomac", "Marquess of Wellington", year=1813)
+    decisions = resolve_groups(
+        groups,
+        _NamedSource([_WELLINGTON]),
+        None,
+        threshold=85.0,
+        margin=6.0,
+        counts=ResolveCounts(),
+        schema={},
+    )
+    by_name = {g.display_name: decisions[g.key] for g in groups}
+    assert by_name["Army of the Potomac"].method == "non_person"
+    assert by_name["Marquess of Wellington"].status == "linked"

@@ -156,6 +156,10 @@ def rank_descending(general_ids: np.ndarray, values: np.ndarray) -> np.ndarray:
 # which stay gated; this is redundancy, not non-identification. Raw ``skill`` is
 # reported for reference only.
 _REFERENCE_VARIABLES = ("skill", "z_skill", "skill_centred")
+# The pooled attribution levels. They stay in the gated roll-up (so max_rhat
+# semantics are unchanged); ``reference`` repeats them per variable so a miss
+# or drift in one of them can be read off the diagnostics.
+_MU_VARIABLES = ("mu_unknown", "mu_unattributed", "mu_subordinate")
 
 
 def _finite(value: float) -> float | None:
@@ -202,8 +206,9 @@ def round_convergence(idata: az.InferenceData) -> dict[str, Any]:
     if "sample_stats" in idata.groups():
         groups["sample_stats"] = idata.sample_stats
     gated = convergence(az.InferenceData(**groups))
+    reference_names = _REFERENCE_VARIABLES + tuple(n for n in _MU_VARIABLES if n in with_centred)
     gated["reference"] = {
-        name: _variable_convergence(with_centred, name) for name in _REFERENCE_VARIABLES
+        name: _variable_convergence(with_centred, name) for name in reference_names
     }
     return gated
 
@@ -265,5 +270,6 @@ def combine_rounds(
                 ),
             }
             for name in per_round[0]["reference"]
+            if all(name in r["reference"] for r in per_round)
         }
     return out

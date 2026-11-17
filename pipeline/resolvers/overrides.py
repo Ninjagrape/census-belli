@@ -285,6 +285,30 @@ class ResolveOverrides:
                 and self._resolves_to(decisions[g.key], source_key)
             ]
             if not matched:
+                target_qid = str(entry.value)
+                direct = sum(
+                    1
+                    for d in decisions.values()
+                    if d.status == "linked" and (d.qid or "").upper() == target_qid.upper()
+                )
+                # Infobox wikilinks can resolve a mention straight to the target,
+                # leaving no source group; the merge's effect already holds. With
+                # neither source nor target present the entry is rot, so it stays
+                # unmatched below.
+                if direct:
+                    self._report.satisfied(
+                        entry,
+                        f"source {entry.target['general']!r} matches no group; "
+                        f"target {target_qid} already resolved directly ({direct} groups)",
+                    )
+                    logger.info(
+                        "resolve_manual_merge_satisfied",
+                        id=entry.id,
+                        source=entry.target["general"],
+                        target=target_qid,
+                        groups=direct,
+                    )
+                    continue
                 self._report.unmatched(
                     entry, f"no resolved group links to or is named {entry.target['general']!r}"
                 )

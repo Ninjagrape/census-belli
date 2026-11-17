@@ -535,3 +535,32 @@ def test_the_wikilink_alone_reproduces_a_manual_correction(
         "infobox_wikilink",
         True,
     )
+
+
+def test_a_title_labelled_link_to_a_human_wins_over_a_non_person_verdict() -> None:
+    # [[Arthur Wellesley, 1st Duke of Wellington|Marquess of Wellington]]: the
+    # label is a title, which Wikidata also knows as a non-human item.
+    wellington = Candidate(
+        qid="Q131691",
+        label="Arthur Wellesley, 1st Duke of Wellington",
+        birth_year=1769,
+        death_year=1852,
+    )
+    source = _Source([], [wellington])
+    source.non_person_kind = lambda group: "noble title"  # type: ignore[method-assign]
+    mentions = [
+        _mention(
+            "Marquess of Wellington",
+            ("Arthur Wellesley, 1st Duke of Wellington",),
+            year=1813,
+            battle="Battle of Vitoria",
+            side="UKGBI",
+        )
+    ]
+    run = _resolve(mentions, source, {"Arthur Wellesley, 1st Duke of Wellington": "Q131691"})
+    decision = run.of("Marquess of Wellington")
+    assert (decision.status, decision.qid, decision.method) == (
+        "linked",
+        "Q131691",
+        "infobox_wikilink",
+    )

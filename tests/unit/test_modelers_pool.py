@@ -118,3 +118,39 @@ def test_combine_rounds_carries_the_worst_reference_values() -> None:
     out = combine_rounds([one, one])
 
     assert out["reference"]["skill"]["max_rhat"] == one["reference"]["skill"]["max_rhat"]
+
+
+def test_round_convergence_reports_mu_terms_in_reference_and_keeps_them_gated() -> None:
+    import arviz as az
+
+    from pipeline.modelers.pool import round_convergence
+
+    rng = np.random.default_rng(1)
+    chains, draws, generals = 4, 400, 5
+    noise = rng.normal(size=(chains, draws, generals))
+    # mu_unattributed parks at a different level per chain: it must fail rhat
+    # both in the reference block and in the unchanged gated max_rhat.
+    stuck = rng.normal(size=(chains, draws)) + np.array([-3.0, -1.0, 1.0, 3.0])[:, None]
+    idata = az.from_dict(
+        posterior={
+            "skill": noise,
+            "z_skill": noise,
+            "sigma_skill": 1.0 + 0.01 * rng.normal(size=(chains, draws)),
+            "mu_unknown": rng.normal(size=(chains, draws)),
+            "mu_unattributed": stuck,
+        },
+        dims={"skill": ["general"], "z_skill": ["general"]},
+    )
+
+    out = round_convergence(idata)  # type: ignore[arg-type]
+
+    ref = out["reference"]
+    assert ref["mu_unknown"]["max_rhat"] < 1.02
+    assert ref["mu_unattributed"]["max_rhat"] > 1.5
+    assert ref["mu_unattributed"]["min_ess_bulk"] is not None
+    assert "mu_subordinate" not in ref
+    assert out["max_rhat"] > 1.5
+    combined = combine_rounds([out, out])
+    assert (
+        combined["reference"]["mu_unattributed"]["max_rhat"] == ref["mu_unattributed"]["max_rhat"]
+    )

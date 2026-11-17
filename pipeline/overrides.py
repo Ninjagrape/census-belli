@@ -755,6 +755,7 @@ class OverrideReport:
     limited: bool = False
     _applied: dict[str, int] = field(init=False, repr=False)
     _unmatched: list[dict[str, str]] = field(init=False, repr=False, default_factory=list)
+    _satisfied: list[dict[str, str]] = field(init=False, repr=False, default_factory=list)
     _reported: dict[str, int] = field(init=False, repr=False, default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -775,6 +776,18 @@ class OverrideReport:
         """
         self._count(entry)
         self._applied[entry.kind] += 1
+
+    def satisfied(self, entry: OverrideEntry, reason: str) -> None:
+        """Record that an entry's effect already holds without it doing anything.
+
+        Kept apart from :meth:`applied` so a reader can tell a change made from
+        a change found already in place.
+
+        Raises:
+            ValueError: If the entry belongs to another stage.
+        """
+        self._count(entry)
+        self._satisfied.append({"id": entry.id, "kind": entry.kind, "reason": reason})
 
     def unmatched(self, entry: OverrideEntry, reason: str) -> None:
         """Record that an entry found nothing to apply to, and why.
@@ -813,6 +826,7 @@ class OverrideReport:
             "entries": len(ids),
             "entry_ids": ids,
             "applied": dict(self._applied),
+            "satisfied": list(self._satisfied),
             "unmatched": list(self._unmatched),
             "limited": self.limited,
             "written_at": datetime.now().astimezone().isoformat(),
@@ -825,6 +839,7 @@ class OverrideReport:
             stage=self.stage,
             entries=payload["entries"],
             applied=payload["applied"],
+            satisfied=len(self._satisfied),
             unmatched=len(self._unmatched),
             limited=self.limited,
         )

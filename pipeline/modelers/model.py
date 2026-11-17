@@ -355,6 +355,7 @@ class PosteriorDraws:
         delta_water_air: Water/air offset ``(T,)``, or None without that group.
         mu_unknown: ``(T,)``, or None when no side carries an unknown share.
         mu_subordinate: ``(T,)``, or None when no side carries a subordinate share.
+        mu_unattributed: ``(T,)``, or None when no side carries an unattributed share.
     """
 
     skills: np.ndarray
@@ -369,6 +370,7 @@ class PosteriorDraws:
     delta_water_air: np.ndarray | None = None
     mu_unknown: np.ndarray | None = None
     mu_subordinate: np.ndarray | None = None
+    mu_unattributed: np.ndarray | None = None
 
     @property
     def n_draws(self) -> int:
@@ -477,4 +479,5 @@ def extract_draws(idata: az.InferenceData, design: ModelDesign) -> PosteriorDraw
         delta_water_air=optional("delta_water_air"),
         mu_unknown=optional("mu_unknown"),
         mu_subordinate=optional("mu_subordinate"),
+        mu_unattributed=optional("mu_unattributed"),
     )

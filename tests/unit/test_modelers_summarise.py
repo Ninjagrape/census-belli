@@ -157,7 +157,92 @@ def test_optional_term_summaries_are_rubin_pooled_with_the_defender_correlation(
         )
         reductions.append(reduce_draws(design, draws, x, 40.0, NO_WEIGHTS))
     terms = pool_reductions(design, reductions, "total_war").term_summaries
-    assert set(terms) == {"beta_def", "mu_unknown", "delta_water_air", "beta_water_air"}
+    assert set(terms) == {
+        "beta_def",
+        "mu_unknown",
+        "mu_unknown_rel",
+        "delta_water_air",
+        "beta_water_air",
+    }
     assert terms["beta_water_air"]["mean"] == pytest.approx(0.7)
     assert terms["beta_def"]["sd_sqrt_T"] > 0
     assert terms["beta_def"]["corr_with_mu_unknown"] > 0.9
+
+
+def _mu_reductions(design: ModelDesign) -> list:
+    x = np.linspace(-1.0, 1.0, design.n_battles)
+    out = []
+    for seed in (1, 2, 3):
+        rng = np.random.default_rng(seed)
+        mu = rng.normal(size=K)
+        draws = replace(
+            _draws(design, seed),
+            beta_def=0.5 * mu + 0.01 * rng.normal(size=K),
+            mu_unknown=mu,
+            mu_unattributed=rng.normal(-0.3, 0.2, K) + 0.3 * mu,
+            mu_subordinate=rng.normal(0.1, 0.2, K),
+        )
+        out.append(reduce_draws(design, draws, x, 40.0, NO_WEIGHTS))
+    return out
+
+
+def test_every_mu_term_is_pooled_with_quantiles_and_the_mean_named_skill() -> None:
+    design = replace(_design(), defender_term_used=True)
+    reductions = _mu_reductions(design)
+    pooled = pool_reductions(design, reductions, "total_war")
+    terms = pooled.term_summaries
+
+    assert {"beta_def", "mu_unknown", "mu_unattributed", "mu_subordinate"} <= set(terms)
+    for name in ("mu_unknown", "mu_unattributed", "mu_subordinate", "beta_def"):
+        entry = terms[name]
+        assert {"mean", "sd_sqrt_T", "fmi", "q025", "q975"} <= set(entry)
+        assert entry["q025"] < entry["mean"] < entry["q975"]
+    expected_mean = np.mean([r.term_draws["mu_unattributed"].mean() for r in reductions])
+    assert terms["mu_unattributed"]["mean"] == pytest.approx(expected_mean)
+    assert terms["beta_def"]["corr_with_mu_unattributed"] > 0.0
+    assert terms["beta_def"]["corr_with_mu_unknown"] > 0.9
+    # beta_def keeps its existing keys with unchanged values.
+    plain = pool_reductions(design, reductions, "total_war").term_summaries["beta_def"]
+    assert plain["mean"] == pytest.approx(terms["beta_def"]["mean"])
+
+    expected_skill = np.mean([_draws(design, s).skills.mean() for s in (1, 2, 3)])
+    assert pooled.mean_named_skill == pytest.approx(expected_skill)
+    single = summarise_single(design, reductions[0], "total_war")
+    assert single.mean_named_skill == pytest.approx(_draws(design, 1).skills.mean())
+    assert "mu_unattributed" in single.term_summaries
+
+
+def test_mu_rel_terms_are_pooled_and_equal_mu_minus_per_draw_mean_skill() -> None:
+    design = replace(_design(), defender_term_used=True)
+    x = np.linspace(-1.0, 1.0, design.n_battles)
+    rng = np.random.default_rng(7)
+    mu_unknown = rng.normal(size=K)
+    mu_unattributed = rng.normal(-0.3, 0.2, K)
+    mu_subordinate = rng.normal(0.1, 0.2, K)
+    base = _draws(design, 7)
+    draws = replace(
+        base,
+        beta_def=0.5 * mu_unknown + 0.01 * rng.normal(size=K),
+        mu_unknown=mu_unknown,
+        mu_unattributed=mu_unattributed,
+        mu_subordinate=mu_subordinate,
+    )
+    per_draw_mean_skill = base.skills.mean(axis=1)
+    mu_by_name = {
+        "mu_unknown": mu_unknown,
+        "mu_unattributed": mu_unattributed,
+        "mu_subordinate": mu_subordinate,
+    }
+
+    reduction = reduce_draws(design, draws, x, 40.0, NO_WEIGHTS)
+    for name, mu_draws in mu_by_name.items():
+        np.testing.assert_allclose(
+            reduction.term_draws[f"{name}_rel"], mu_draws - per_draw_mean_skill
+        )
+    single = summarise_single(design, reduction, "total_war")
+    for name, mu_draws in mu_by_name.items():
+        expected = np.mean(mu_draws - per_draw_mean_skill)
+        assert single.term_summaries[f"{name}_rel"]["mean"] == pytest.approx(expected)
+
+    pooled = pool_reductions(design, _mu_reductions(design), "total_war")
+    assert {f"{name}_rel" for name in mu_by_name} <= set(pooled.term_summaries)

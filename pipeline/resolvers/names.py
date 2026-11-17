@@ -97,6 +97,8 @@ LEADING_TITLES: Final[tuple[str, ...]] = (
     "voivode",
     "despot",
     "duchess",
+    "marquess",
+    "marquis",
     "viscount",
     "countess",
     "baroness",

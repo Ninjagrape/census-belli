@@ -66,9 +66,11 @@ class RoundReduction:
             joint fit, the round's value otherwise).
         total_realised: Posterior-mean realised WAR per general ``(G,)``.
         term_draws: Thinned draws of the optional terms, by name
-            (``beta_def``, ``mu_unknown``, ``beta_water_air``,
-            ``delta_water_air``); a term the fit lacks is absent.
+            (``beta_def``, ``mu_unknown``, ``mu_unattributed``,
+            ``mu_subordinate``, ``beta_water_air``, ``delta_water_air``); a term the fit lacks
+            is absent.
         entry_weight: Aggregation weight per commander entry ``(E,)``.
+        mean_named_skill: Mean of the raw (uncentred) skill over generals.
         pair_totals: Weighted xWAR per (general, war) pair per draw ``(K, P)``,
             pairs as in :func:`pipeline.modelers.aggregation.general_war_pairs`.
     """
@@ -86,6 +88,7 @@ class RoundReduction:
     term_draws: dict[str, np.ndarray] = field(default_factory=dict)
     entry_weight: np.ndarray | None = None
     pair_totals: np.ndarray | None = None
+    mean_named_skill: float | None = None
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,11 @@ class PooledFit:
     ``p_above_next_rank``; row ``n`` is one posterior draw for every general,
     which the pairwise probability depends on. ``p_above_next_rank`` is NaN
     for the last-ranked general.
+
+    ``mean_named_skill`` is the unweighted mean of raw (uncentred) skill over
+    all generals in the design, every general carrying equal weight, averaged
+    over rounds. ``mu_*_rel`` is ``mu_*`` minus that per-draw mean; it is the
+    identified contrast to use for refit drift checks.
     """
 
     skill_mean: np.ndarray
@@ -154,6 +162,7 @@ class PooledFit:
     term_summaries: dict[str, dict[str, float]] = field(default_factory=dict)
     entry_weight: np.ndarray | None = None
     within_war: WithinWar | None = None
+    mean_named_skill: float | None = None
 
 
 def thin_draws(draws: PosteriorDraws, keep: int) -> PosteriorDraws:
@@ -183,6 +192,7 @@ def thin_draws(draws: PosteriorDraws, keep: int) -> PosteriorDraws:
         delta_water_air=None if draws.delta_water_air is None else draws.delta_water_air[picks],
         mu_unknown=None if draws.mu_unknown is None else draws.mu_unknown[picks],
         mu_subordinate=(None if draws.mu_subordinate is None else draws.mu_subordinate[picks]),
+        mu_unattributed=(None if draws.mu_unattributed is None else draws.mu_unattributed[picks]),
     )
 
 
@@ -236,8 +246,14 @@ def reduce_draws(
         term_draws["beta_def"] = draws.beta_def
     if draws.mu_unknown is not None:
         term_draws["mu_unknown"] = draws.mu_unknown
+    if draws.mu_unattributed is not None:
+        term_draws["mu_unattributed"] = draws.mu_unattributed
     if draws.mu_subordinate is not None:
         term_draws["mu_subordinate"] = draws.mu_subordinate
+    general_mean_skill = draws.skills.mean(axis=1)
+    for name in ("mu_unknown", "mu_unattributed", "mu_subordinate"):
+        if name in term_draws:
+            term_draws[f"{name}_rel"] = term_draws[name] - general_mean_skill
     if draws.delta_water_air is not None and draws.beta_force_group is not None:
         term_draws["delta_water_air"] = draws.delta_water_air
         term_draws["beta_water_air"] = draws.beta_force_group[:, 1]
@@ -255,6 +271,7 @@ def reduce_draws(
         term_draws=term_draws,
         entry_weight=weights,
         pair_totals=_pair_totals(design, war.xwar_entry, weights),
+        mean_named_skill=float(draws.skills.mean()),
     )
 
 
@@ -291,10 +308,14 @@ def _term_summaries(reductions: Sequence[RoundReduction]) -> dict[str, dict[str,
     out: dict[str, dict[str, float]] = {}
     for name in sorted(names):
         result = rubin([r.term_draws[name][:, None] for r in reductions])
+        mixed = mixture([r.term_draws[name][:, None] for r in reductions])
+        lo, hi = widen_interval(mixed, result.total, _CI95)
         out[name] = {
             "mean": float(result.mean[0]),
             "sd_sqrt_T": float(result.sd[0]),
             "fmi": float(result.fmi[0]),
+            "q025": float(lo[0]),
+            "q975": float(hi[0]),
         }
     if {"beta_def", "mu_unknown"} <= names:
         # A defender edge and an unknown-side level can absorb the same shift,
@@ -310,7 +331,18 @@ def _term_summaries(reductions: Sequence[RoundReduction]) -> dict[str, dict[str,
         pooled_sub = mixture([r.term_draws["mu_subordinate"][:, None] for r in reductions])[:, 0]
         corr = np.corrcoef(pooled_def, pooled_sub)[0, 1] if pooled_def.size > 1 else np.nan
         out["beta_def"]["corr_with_mu_subordinate"] = float(corr)
+    if {"beta_def", "mu_unattributed"} <= names:
+        pooled_def = mixture([r.term_draws["beta_def"][:, None] for r in reductions])[:, 0]
+        pooled_una = mixture([r.term_draws["mu_unattributed"][:, None] for r in reductions])[:, 0]
+        corr = np.corrcoef(pooled_def, pooled_una)[0, 1] if pooled_def.size > 1 else np.nan
+        out["beta_def"]["corr_with_mu_unattributed"] = float(corr)
     return out
+
+
+def _mean_named_skill(reductions: Sequence[RoundReduction]) -> float | None:
+    """Mean over rounds of each round's mean raw named-general skill."""
+    values = [r.mean_named_skill for r in reductions if r.mean_named_skill is not None]
+    return float(np.mean(values)) if values else None
 
 
 def _mean_of(arrays: Sequence[np.ndarray]) -> np.ndarray:
@@ -406,6 +438,7 @@ def pool_reductions(
         term_summaries=_term_summaries(reductions),
         entry_weight=reductions[0].entry_weight,
         within_war=_pooled_within_war(design, reductions),
+        mean_named_skill=_mean_named_skill(reductions),
     )
 
 
@@ -477,6 +510,7 @@ def summarise_single(design: ModelDesign, reduction: RoundReduction, rank_by: st
         score=score,
         rank=rank,
         term_summaries=_term_summaries([reduction]),
+        mean_named_skill=_mean_named_skill([reduction]),
         entry_weight=reduction.entry_weight,
         within_war=(
             None

@@ -510,6 +510,28 @@ def _defender_term_summary(
     return summary
 
 
+def _pooled_term_summaries(pooled: PooledFit) -> dict[str, dict[str, float]]:
+    """Pooled mean, sd, 2.5/97.5% quantiles and fmi of beta_def and every mu_* term.
+
+    Written so drift in the attribution levels can be compared between refits;
+    read ``mu_*`` against ``mean_named_skill``.
+    """
+    return {
+        name: summary
+        for name, summary in pooled.term_summaries.items()
+        if name == "beta_def" or name.startswith("mu_")
+    }
+
+
+def _mu_convergence(reference: dict[str, Any] | None) -> dict[str, Any]:
+    """Per mu_* variable, its worst-round max rhat and min bulk ESS.
+
+    A subset of ``worst_reference``, reported here for the attribution terms
+    and not gated separately.
+    """
+    return {k: v for k, v in (reference or {}).items() if k.startswith("mu_")}
+
+
 def _force_group_summary(
     design: ModelDesign, params: DesignParams, pooled: PooledFit | None
 ) -> dict[str, Any]:
@@ -569,6 +591,9 @@ def _pooled_diagnostics(
             "sizes_top10": comp.sizes[:10],
         },
         "defender_term": _defender_term_summary(design, design_params, pooled),
+        "pooled_terms": None if pooled is None else _pooled_term_summaries(pooled),
+        "mean_named_skill": None if pooled is None else pooled.mean_named_skill,
+        "mu_convergence": _mu_convergence(combined.get("reference")),
         "force_groups": _force_group_summary(design, design_params, pooled),
         "prior_predictive": _prior_summary(pp),
         "rubin": None if pooled is None else _rubin_summary(pooled),

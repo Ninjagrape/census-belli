@@ -69,6 +69,11 @@ def test_rank_words_and_notes_around_a_linked_name_are_fine() -> None:
     assert _links("General [[Michel Ney]] (KIA)") == [("General Michel Ney", ("Michel Ney",))]
 
 
+def test_a_capitalised_rank_word_before_a_piped_link_attaches_the_link() -> None:
+    links = _links("Marquis [[Pedro Caro, 3rd Marquis of la Romana|La Romana]]")
+    assert links == [("Marquis La Romana", ("Pedro Caro, 3rd Marquis of la Romana",))]
+
+
 @pytest.mark.parametrize(
     ("target", "title"),
     [

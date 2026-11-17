@@ -812,15 +812,15 @@ entries:
       - {general: Q131691, role: field_commander, rank: 0, weight: 0.40}
       - {general: Q153522, role: field_commander, rank: 0, weight: 0.25}
       - {general: Q335133, role: subordinate, rank: 1, weight: 0.05, reports_to: Q131691}
-      - {general: "William, Prince of Orange", role: subordinate, rank: 1, weight: 0.04, reports_to: Q131691}
+      - {general: Q154287, role: subordinate, rank: 1, weight: 0.04, reports_to: Q131691}
       - {general: Q121734, role: subordinate, rank: 1, weight: 0.04, reports_to: Q131691}
       - {general: Q336485, role: subordinate, rank: 1, weight: 0.04, reports_to: Q131691}
       - {general: Q67913, role: subordinate, rank: 1, weight: 0.04, reports_to: Q153522}
       - {general: Q165519, role: subordinate, rank: 1, weight: 0.05, reports_to: Q153522}
       - {general: Q63023, role: subordinate, rank: 1, weight: 0.05, reports_to: Q153522}
-      - {general: Ludwig von Pirch, role: subordinate, rank: 1, weight: 0.04, reports_to: Q153522}
+      - {general: Q87952, role: subordinate, rank: 1, weight: 0.04, reports_to: Q153522}
     source: "Wikipedia, 'Battle of Waterloo', infobox (separate commanders and units for Wellington's army and Blücher's army; Blücher's army: I, II and IV Corps under Zieten, Pirch and Bülow) and sections 'Prelude' and 'Armies' (two independent armies; on 18 June Blücher assured Wellington of Prussian support)"
-    note: "The side holds two allied armies, and Blücher commanded the Prussian one in his own right, not as Wellington's subordinate: Wellington could not give him orders. The LLM made him a rank-1 subordinate with no reports_to. He becomes a co-field commander (rank 0) with his weight unchanged at 0.25, and the Prussian corps and staff officers report to him as rank 1. Wellington stays at 0.40, and all other weights are unchanged. The weights still sum to 1.00. Uxbridge and Bülow are named by Q-id (Q335133, Q63023) since ov-0116 and ov-0160+ merged their local rows. The 0.40/0.25 split is the classifier's, not a scholarly measure of relative credit."
+    note: "The side holds two allied armies, and Blücher commanded the Prussian one in his own right, not as Wellington's subordinate: Wellington could not give him orders. The LLM made him a rank-1 subordinate with no reports_to. He becomes a co-field commander (rank 0) with his weight unchanged at 0.25, and the Prussian corps and staff officers report to him as rank 1. Wellington stays at 0.40, and all other weights are unchanged. The weights still sum to 1.00. Uxbridge and Bülow are named by Q-id (Q335133, Q63023) since ov-0116 and ov-0160+ merged their local rows. The 0.40/0.25 split is the classifier's, not a scholarly measure of relative credit. Refit 9 (2026-11-16): Prince of Orange and Pirch named by Q-id (Q154287, Q87952) because resolve now links both by infobox wikilink."
     reviewed: {by: lee, "on": 2026-10-29}
 
   - id: ov-0103
@@ -979,10 +979,10 @@ entries:
     reviewed: {by: historiography-reviewer, "on": 2026-10-30}
   - id: ov-0126
     kind: commander_link
-    target: {battle: Battle_of_Quatre_Bras-85d71570b9, side: "Seventh Coalition:", mention: William of Orange}
+    target: {battle: Battle_of_Quatre_Bras-85d71570b9, side: United Kingdom, mention: William of Orange}
     value: Q154287
     source: "Wikidata Q154287 (William II of the Netherlands, 1792-1849)"
-    note: "Commanded I Corps in 1815 (Q154287 is William II, 1792-1849). Menin and Fleurus are the Hereditary Prince, later William I (Q2079957): ov-0135 and ov-0136. Side retargeted to the label main's extract gives (checked against the real article 2026-11-06), again on 2026-11-14 to the corpus3 extract label 'Seventh Coalition:' (unmatched since refit 7, hidden while resolve gates were skipped)."
+    note: "Commanded I Corps in 1815 (Q154287 is William II, 1792-1849). Menin and Fleurus are the Hereditary Prince, later William I (Q2079957): ov-0135 and ov-0136. Side retargeted to the label main's extract gives (checked against the real article 2026-11-06), again on 2026-11-14 to the corpus3 extract label 'Seventh Coalition:' (unmatched since refit 7, hidden while resolve gates were skipped). Side retargeted again 2026-11-16 to 'United Kingdom': refit 9 extract reads the real side label (the 'Seventh Coalition:' subheading is gone); the wikilink already resolves the mention to Q154287, the pin guards against Q2079957."
     reviewed: {by: historiography-reviewer, "on": 2026-10-30}
   - id: ov-0127
     kind: commander_link
@@ -3637,15 +3637,6 @@ entries:
       - {general: Q346272, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
     source: "Wikipedia, 'Battle of Wauhatchie', infobox (Confederate: Micah Jenkins) and background ('He ordered Brig. Gen. Micah Jenkins's division to mount a night attack'; Law's and Robertson's brigades assigned to block Hooker, Bratton's brigade to assault Wauhatchie Station)"
     note: "The batch cut him because his own brigade was led by Colonel Bratton. Jenkins commanded the division that carried out the night attack (Bratton at Wauhatchie Station, Law and Robertson blocking), so Bratton led one brigade of the force Jenkins directed. Longstreet ordered the operation from Lookout Mountain and is not described as on the field. The article does not place Jenkins on the ground; the call rests on his being the division commander of the attacking force, and the night attack was commonly criticised as poorly coordinated by Jenkins (Cozzens, The Shipwreck of Their Hopes, not re-checked this session)."
-    reviewed: {by: lee, "on": 2026-11-14}
-
-  - id: ov-0713
-    kind: attribution
-    target: {battle: Battle_of_Wolkowisk-bd637516a2, side: Austrian Empire}
-    value:
-      - {general: Q251103, role: field_commander, rank: 0, weight: 1.0, sole_commander_verdict: directed}
-    source: "Wikipedia, 'Battle of Wolkowisk', infobox (Schwarzenberg and Reynier on the Franco-Austrian-Saxon side) and body (Sacken 'driven off Jean Reynier's troops in a night attack' on 14 November; Schwarzenberg marched to Wolkowisk and the Austrians attacked on 16 November)"
-    note: "Stop-gap. The batch said Schwarzenberg led the combined force, which is true, and concluded Reynier did not direct, which does not follow: Reynier commanded the VII (Saxon) Corps that Sacken attacked first and he directed it, under Schwarzenberg's overall command. He is a subordinate corps commander, not a superior absent from the action. resolve dropped Schwarzenberg (non_person) so Reynier is the only linked man; full credit overstates his share. Preferred fix: link Schwarzenberg by a resolve override and let the two-commander rules split the credit; then delete this entry. Also the battle's date is wrong in the DB (1812-11-01 to 1812-11-16, precision month; the article gives 14-16 November)."
     reviewed: {by: lee, "on": 2026-11-14}
 
   - id: ov-0714

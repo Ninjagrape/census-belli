@@ -1036,6 +1036,34 @@ def test_overrides_gate_passes_a_clean_report_with_counts(tmp_path: Path) -> Non
     assert "outcome=2" in result.message
 
 
+def test_overrides_gate_passes_applied_plus_satisfied_and_shows_the_count(tmp_path: Path) -> None:
+    satisfied = [{"id": "ov-0002", "kind": "outcome", "reason": "target already resolved"}]
+    _overrides_report(tmp_path, applied={"outcome": 1}, satisfied=satisfied)
+
+    result = QualityRunner(None).run_one(_overrides_check(tmp_path))
+
+    assert result.passed is True
+    assert "outcome=1" in result.message
+    assert "satisfied (already in place)=1" in result.message
+
+
+def test_overrides_gate_fails_when_an_entry_is_unmatched_beside_satisfied(tmp_path: Path) -> None:
+    satisfied = [{"id": "ov-0001", "kind": "outcome", "reason": "already"}]
+    unmatched = [{"id": "ov-0002", "kind": "outcome", "reason": "gone"}]
+    _overrides_report(tmp_path, applied={"outcome": 0}, satisfied=satisfied, unmatched=unmatched)
+
+    result = QualityRunner(None).run_one(_overrides_check(tmp_path))
+
+    assert result.passed is False
+    assert "ov-0002: gone" in result.message
+
+
+def test_overrides_gate_fails_when_satisfied_is_not_a_list(tmp_path: Path) -> None:
+    _overrides_report(tmp_path, satisfied="nope")
+
+    assert QualityRunner(None).run_one(_overrides_check(tmp_path)).passed is False
+
+
 def test_overrides_gate_root_follows_processed_root(tmp_path: Path) -> None:
     _overrides_report(tmp_path)
 

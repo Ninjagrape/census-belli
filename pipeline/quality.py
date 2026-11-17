@@ -1028,7 +1028,10 @@ def _check_overrides_gate(
     if not isinstance(entry_ids, list) or not all(isinstance(i, str) for i in entry_ids):
         return result(False, "report has no entry_ids; re-run the stage")
     entries = report.get("entries")
-    accounted = sum(applied.values()) + len(unmatched)
+    satisfied = report.get("satisfied", [])
+    if not isinstance(satisfied, list):
+        return result(False, "report satisfied is not a list")
+    accounted = sum(applied.values()) + len(satisfied) + len(unmatched)
     if accounted != entries or accounted != len(entry_ids):
         return result(
             False,
@@ -1038,6 +1041,8 @@ def _check_overrides_gate(
     if stale:
         return result(False, stale)
     counts = ", ".join(f"{kind}={count}" for kind, count in applied.items())
+    if satisfied:
+        counts += f"; satisfied (already in place)={len(satisfied)}"
     if unmatched and report.get("limited") is not True:
         shown = "; ".join(
             f"{u.get('id')}: {u.get('reason')}"
