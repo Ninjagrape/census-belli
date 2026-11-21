@@ -85,7 +85,7 @@ def test_params_defaults_and_overrides() -> None:
     )
 
     assert defaults.scale == "neutral"
-    assert defaults.n_imputations == 20
+    assert defaults.n_imputations == 40
     assert defaults.mnar_delta == 0.0
     assert defaults.write_max_rhat == 1.01
     assert custom.scale == "published"
@@ -107,7 +107,7 @@ def test_agent_spec_params_parse_and_match_the_design_defaults() -> None:
     )
     params = ImputeParams.from_params(spec["params"])
 
-    assert params.n_imputations == 20
+    assert params.n_imputations == 40
     assert params.mnar_delta == 0.0
     assert params.write_max_rhat == 1.01
     assert params.write_min_ess_bulk == 400

@@ -107,7 +107,7 @@ tools:
 
 params:
   scale: neutral                      # 'neutral' (primary) or 'published' (sensitivity)
-  n_imputations: 20
+  n_imputations: 40                  # raised from 20 at refit 10: FMI gate fired at 0.49 (handover-log 44 section 18.4)
   # Primary analysis is MAR. mnar_delta is added to the imputed log value of
   # missing sides whose missing_data_log troop row is classified 'mnar'. The
   # evaluate stage's sensitivity grid is {-0.5, -0.25, +0.25, +0.5}; documented,

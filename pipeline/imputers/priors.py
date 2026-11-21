@@ -66,7 +66,7 @@ class ImputeParams:
     """Run parameters read from ``agents/impute.yaml``."""
 
     scale: str = "neutral"
-    n_imputations: int = 20
+    n_imputations: int = 40
     mnar_delta: float = 0.0
     published_default_sd: float = 1.0
     draws: int = 1000
