@@ -3696,3 +3696,11 @@ entries:
     source: "Wikipedia, 'Battle of Talavera', infobox result ('See Aftermath') and section 'Aftermath'; C. Oman, A History of the Peninsular War, vol. II (1903), ch. on Talavera (French attacks repulsed, Joseph and Jourdan withdrew); C. Esdaile, The Peninsular War (2002), tactical Allied victory followed by retreat to Portugal"
     note: "Outcome NULL on both sides, so Talavera (Wellington's first major Spanish battle, 27-28 July 1809) is excluded from the fit. Tactical Allied victory with heavy loss and a strategic retreat; pyrrhic_victory is a defensible alternative. The Spanish (Cuesta) are on the same side label here."
     reviewed: {by: lee, "on": 2026-11-15}
+
+  - id: ov-0737
+    kind: battle_type
+    target: {battle: Battle_of_the_Atlantic-d9b8e66fe9}
+    value: campaign
+    source: "Wikipedia, 'Battle of the Atlantic' (3 September 1939 - 8 May 1945)"
+    note: "Six-year theatre-wide naval campaign, typed naval. UK side has 11 commanders on an equal default_split. The other war-scale rows with large sides (1948 war, Voronezh, Bagration, Barbarossa, Suez, Yom Kippur) are already typed campaign and excluded by the model; this brings the Atlantic in line (F2 fix 4, handover-log 44 section 18.3)."
+    reviewed: {by: lee, "on": 2026-11-21}

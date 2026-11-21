@@ -1,3 +1,4 @@
+# 2026-11-21 decision: ov-0737 APPLIED to config/overrides.yaml; ov-0722..0736 DROPPED (the resolve fuzzy guard, main f5b3cc0, unlinks all 15 and its tests pin them). Kept as a record.
 # Draft for sign-off, NOT applied to config/overrides.yaml. Drafted 2026-11-17 by historiography-reviewer (refit 9).
 # All entries are commander_link value none: they remove a corpus_fuzzy mislink (resolve method corpus_fuzzy,
 # confidence 0.463, i.e. an 85.5 fuzzy score on a shared given name or surname token). A resolve re-run is needed.
@@ -123,4 +124,12 @@ entries:
     value: none
     source: "Wikipedia, 'Battles of El Bruch' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Juan Miguel de Vives y Feliu"
     note: "Joan Baiget, Spanish commander listed beside Antoni Franch i Estalella at El Bruch (no role given in the article). Unlinked so no credit reaches Juan Miguel de Vives y Feliu."
+    reviewed: {by: pending, "on": null}
+
+  - id: ov-0737
+    kind: battle_type
+    target: {battle: Battle_of_the_Atlantic-d9b8e66fe9}
+    value: campaign
+    source: "Wikipedia, 'Battle of the Atlantic' (3 September 1939 - 8 May 1945)"
+    note: "Six-year theatre-wide naval campaign, typed naval. UK side has 11 commanders on an equal default_split. The other war-scale rows with large sides (1948 war, Voronezh, Bagration, Barbarossa, Suez, Yom Kippur) are already typed campaign and excluded by the model; this brings the Atlantic in line (F2 fix 4, handover-log 44 section 18.3)."
     reviewed: {by: pending, "on": null}

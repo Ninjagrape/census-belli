@@ -730,6 +730,14 @@ Barbarossa USSR 12, Atlantic UK 11, Yom Kippur Egypt 11, Barbarossa Germany
 5. Classify answers that become valid are served from the cache, so 1-3
    need no new LLM requests.
 
+**Point 4 resolved (2026-11-21).** The 1948 war, Voronezh, Bagration,
+Barbarossa, Suez and Yom Kippur rows are already typed `campaign`, which the
+model excludes (`pipeline/modelers/design.py` rule 0), so their equal split
+never reaches WAR. The only war-scale row left in the model is the Battle of
+the Atlantic (typed naval): draft ov-0737 retypes it `campaign`. Poljana
+(14) and Jinju Japan (13) are real battles and keep the equal split if they
+are still all `unknown` after 1-3; Granicus and Austerlitz are fixed by 1-3.
+
 ### 18.4 BMR MEDIUM, imputation variance (Haiku)
 
 - Run 76's per-round imputation was overwritten (only run 78 rounds are on
