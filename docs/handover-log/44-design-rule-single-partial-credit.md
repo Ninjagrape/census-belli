@@ -616,3 +616,159 @@ existing rows. Must be applied before refit 8 (§43 section 9).
     mislinks) in `44-drafts/refit9_overrides_draft.yaml`. Not applied.
     The mislinks are certain; the identities in the notes are from the
     reviewer's recall.
+
+## 18. Refit 10 prep (2026-11-21)
+
+### 18.1 Drafts ov-0722..0736 checked against the local articles (Sonnet)
+
+- All 15 are MISLINK; every target (battle key, side, mention) matches
+  `commanders_raw.jsonl`. No article wikilinks any of these names to the
+  person they were matched to (red links, plain text or interlanguage).
+- Notes wrong or unsupported, to fix before applying: ov-0727 Rudofsky is
+  the **German** officer commanding the Hostau veterinarians (listed in the
+  first infobox column, so side `United States` is a parse artefact);
+  ov-0728 Jones is **Maj. Gen., US 38th Infantry Division**; ov-0729 and
+  ov-0735 drop the recalled alternative names; ov-0722, 0726, 0731 drop the
+  unverified pipeline figures (0.05 unknown, field 0.7, id 1891).
+- The 6 unchecked floor links: Norates, Kapitz, Dorokhov (Ivan Semyonovich,
+  ru link), Piron (Piron de La Vienne), Mustafa Sharba (two battles) are
+  MISLINK; Muhammad Zikry -> Fouad Abou Zikry UNSURE (surname and
+  nationality fit, the article gives nothing more). Also William F. Wood ->
+  W. F. Woodington (`fuzzy_contextual` 0.514, score 85.5) MISLINK: a Union
+  colonel matched to a British sculptor.
+- Same-battle double credit: Pae Sŏl and Pae Hŭngnip both sit on Q12597704
+  at Chilcheollyang; Byeon Gi and Yi Il at Chungju follow the same pattern.
+
+### 18.2 Resolve guard for fuzzy links near the floor (design, Opus)
+
+**Evidence.** 55 rows are linked by `corpus_fuzzy` or `fuzzy_contextual`.
+Score 85.5 is exactly WRatio's token-set path (100 x 0.95 x 0.9): one shared
+token and nothing else. 25 rows sit there: 22 `corpus_fuzzy` (0.463) and 3
+`fuzzy_contextual` (0.514). Of the 25, 21 are wrong, 1 is unsure (Zikry) and
+2 are right (Schustekh -> Schustekh-Herve, Teimer -> Martin Rochus Teimer);
+Soubise at 85.8 is right too. A surname-only rule is not enough: Popov
+(V. S. vs Markian), Hancock (Dick vs W. S.), Won Gyun and Yi Il (Korean
+family name first, hyphenated syllables split) all share the last token.
+
+**Rule.** For a fuzzy link (both methods) whose raw score is below
+`FUZZY_GUARD_SCORE_CEILING = 90.0`, accept only if the names are
+token-compatible: for some pair (mention key, candidate or identity key),
+every token of the mention key is matched by a distinct token of the
+candidate key. A token matches if equal, or `fuzz.ratio >= 85`
+(transliteration: Nikolai/Nikolay), or one side is a single letter equal to
+the other's first letter (initials). The candidate may carry extra tokens
+(fuller name, titles, particles). Keys come from `name_keys`, so leading
+titles are already stripped; a rank token left over only makes the guard
+stricter, which fails safe.
+
+- `match_against_identities`: guard failure returns None (the caller keeps
+  its previous decision, in practice `new_entity`).
+- The `fuzzy_contextual` branch of the Wikidata matcher: guard failure
+  returns `status="ambiguous"`, `method="llm_disambiguation"`, reasoning
+  "fuzzy match X failed the token guard", the same path a below-threshold
+  score takes. Expected new LLM requests on corpus3: 1 (Wood).
+- Log `resolve_fuzzy_guard_rejected` (group, display name, candidate,
+  score) and add `fuzzy_guard_rejected` to the resolve summary.
+- The band stays below 90 on purpose. Above it the rule would cut correct
+  links (Pyrrhus of Epiru -> Pyrrhus, "UK Oliver Leese", "April 7: Andrew A.
+  Humphreys") until toponym and prefix handling exists. Known wrong above the
+  band, for overrides or a later widening: Thomas S. Clark -> Thomas S.
+  Clarkson (90.3), Yi Gwang-ak -> Yi Gwang (95), John son of Nicetas -> John
+  (90, unverified).
+- Expected on corpus3: the 21 mislinks and Wood rejected; Schustekh, Teimer,
+  Soubise kept; Zikry rejected (a safe failure, he becomes a new entity).
+- Tests: one per class above (Western surname match with a wrong given name,
+  Korean shared family name, initials, hyphenated surname kept,
+  transliteration kept, score >= 90 untouched), plus the resolution_log
+  rows as a fixture.
+
+**Overrides interaction (user decision).** With the guard, ov-0722..0736
+are redundant. If applied as well, a `commander_link none` on a mention the
+guard already left unlinked may report unmatched and trip the overrides
+gate; check that before applying them.
+
+### 18.3 F2, `default_split` on large sides (finding and design)
+
+**Finding.** The 120 `default_split` sides are not sides the LLM could not
+place. Every one had an LLM answer that `apply_llm_classification` rejected
+(classify log `corpus3_refit9g`, event `classify_llm_answer_rejected`):
+
+- 116: "N commanders share hierarchy rank 0 without being co-field
+  commanders". In nearly all of them the model itself answered an equal
+  `unknown` split at rank 0 (no role information), which `validate_side`
+  allows only for `attribution_method = 'default_split'`. A few are real
+  role answers: theatre x2 at rank 0 (2), field + theatre (1), field +
+  supreme (1; Austerlitz Russia, Alexander I and Kutuzov at 0.25 each).
+- 3: "no commander has hierarchy rank 0".
+- 1: "unmatched commanders" (Granicus Macedon). Two Amyntas and two Philip
+  rows, so name matching cannot tell them apart and the whole answer
+  (Alexander 0.48, Parmenion 0.15, ...) was thrown away.
+
+So Granicus giving Alexander 1/15 is a matching bug; size is secondary.
+Sides above 8 commanders: 13 (Voronezh 20, Suez Israel 19, Granicus 15,
+Austerlitz Russia 14, Slovenia 1945 14, 1948 war x2 13, Jinju Japan 13,
+Barbarossa USSR 12, Atlantic UK 11, Yom Kippur Egypt 11, Barbarossa Germany
+9). Most are wars or campaigns rather than battles.
+
+**Design.**
+1. Duplicate names: when several commanders on a side share a normalised
+   name, match the response entries with that name in listing order (the
+   prompt lists them in `side.commanders` order). Fixes Granicus.
+2. `validate_side`: treat rank-0 `unknown` rows with method `llm` as
+   co-equal, as for `default_split`, so the LLM's own weights, confidence
+   and reasons are kept.
+3. Mixed rank 0 (field + supreme or theatre, theatre x2): accept a rank-0
+   set whose roles are all command-level (field, theatre, supreme) rather
+   than reject it. 4 sides.
+4. Large sides with no role information (all `unknown` after 1-3, more than
+   8 commanders): **user decision**. (a) keep the equal split; (b) route
+   the side to the unattributed component so no named commander gets credit
+   for a war-level aggregate; (c) drop the war and campaign rows (1948 war,
+   Barbarossa, Atlantic, Suez, Yom Kippur) through the battle_type
+   override, then (a) for the rest. Recommendation: (c), since most of the 13
+   are not battles; BMR to confirm before (b) is ever used.
+5. Classify answers that become valid are served from the cache, so 1-3
+   need no new LLM requests.
+
+### 18.4 BMR MEDIUM, imputation variance (Haiku)
+
+- Run 76's per-round imputation was overwritten (only run 78 rounds are on
+  disk), so a per-battle run 100 vs 76 comparison needs a re-impute of refit
+  8 from `general_war_corpus3_20261115_pre_refit9.dump`.
+- Run 78 rounds: 1,647 two-sided battles, 723 with an imputed side (525
+  both). Across-round sd of the log force ratio: median 0.421, p90 1.056,
+  max 1.640. The top 30 hold 7.9% of the variance, the top 100 22.1%: the
+  spread is diffuse, with no handful of battles to fix. 29 of the top 30 are
+  fully imputed; sd is higher after 1900 (median 0.64 vs 0.39-0.44). Troop
+  report counts of the top 30 did not change between refit 8 and 9.
+- Caveat: battle_id was mapped to names by line order of battles.jsonl
+  (unproven, 7 side-count mismatches), so the names in that table may be
+  wrong; ids and sds are right.
+- Reading: the FMI rise is diffuse, so n_imputations 40 is the lever, not
+  per-battle fixes. Decide at refit 10.
+
+### 18.5 Guard code and review (2026-11-21)
+
+- **Code:** wip/fuzzy-guard 60d7c05 + 07990a2, merged to main f5b3cc0.
+  `FUZZY_GUARD_SCORE_CEILING = 90.0`, `tokens_compatible` in
+  `pipeline/resolvers/matcher.py`; log `resolve_fuzzy_guard_rejected`.
+  Unit 2970 pass, ruff and mypy clean on the changed files.
+- **Deviations from 18.2:** token ratio 80, not 85 (Matvei/Matvey scores
+  83.3 and an existing test needs it); particles (de, von, van, of, the, la,
+  le, du, di, da) ignored on the mention side except as the first token (Le
+  Duan); no `fuzzy_guard_rejected` summary counter, log only (BMR MEDIUM,
+  accepted for now: add it when resolve's counters are next touched).
+- **corpus3 replay (27 rows below 90):** rejected all 22 `corpus_fuzzy`
+  (incl. Zikry), Wood, and Giannis Zevgos -> Yannis Zevgos (88.9, probably
+  right; goes to LLM disambiguation, 2 new resolve requests with Wood); kept
+  Schustekh, Teimer, Soubise. Pinned as literals in tests.
+- **BMR: GO with changes.** Splitting is the safe direction (a false merge
+  double-credits, e.g. Kim Su and Pae Hŭng-nip within one battle; a split
+  adds a heavily shrunk 1-2 battle general, mu_unattributed unaffected).
+  Done: leading-particle fix, pinned rows, boundary comment on the Clark
+  ceiling test. Open: overrides interaction (18.2), summary counter, and
+  overrides still needed above the band: Thomas S. Clark -> Clarkson, Yi
+  Gwang-ak -> Yi Gwang, John son of Nicetas -> John (unverified).
+- Footgun: `tests/unit/test_resolve.py` run alone fails collection on a
+  circular import (names / extractors.links); same on main, the full suite is
+  fine.

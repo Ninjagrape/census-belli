@@ -11,9 +11,17 @@ would otherwise get it wrong. Session narratives go in
 Code comments cite "handover §9.3" (a file in `docs/handover/`) and
 "handover-log §16" (a file in `docs/handover-log/`).
 
-Last updated: 2026-11-17 (refit 9 done and reviewed; see §000 "2026-11-17").
+Last updated: 2026-11-21 (refit 10 prep; see §000 "2026-11-21").
 
 ## 000. 2026-10-29/30: corpus3 seed, overrides ov-0101..0104, crawl
+
+- **2026-11-21 (resume here; handover-log §44 section 18). Refit 10 prep: resolve guard merged, F2 diagnosed, nothing running.**
+  - main f5b3cc0 (not pushed). Resolve token guard for fuzzy links below 90 merged (§44 18.2, 18.5); BMR GO with changes; unit 2970 pass. On corpus3 it rejects all 22 floor links, Wood and Zevgos (the latter two go to LLM disambiguation).
+  - Drafts ov-0722..0736: all 15 confirmed MISLINK against the local articles; notes rewritten (3ca4cd0). **Still need sign-off, and are now redundant with the guard**; check the overrides gate before applying (§44 18.2). Extra floor mislinks (Norates, Kapitz, Dorokhov, Piron, Sharba x2, Wood) are covered by the guard; Zikry UNSURE.
+  - **F2 root cause:** all 120 `default_split` sides are rejected LLM answers, not missing ones: 116 because `validate_side` refuses co-equal rank-0 `unknown` with method `llm`, 3 no rank 0, 1 duplicate names (Granicus: two Amyntas, two Philip, so Alexander's 0.48 was discarded). Design in §44 18.3; **user decision on point 4** (large all-unknown sides: keep equal split / unattributed / drop war rows, recommended the last).
+  - BMR MEDIUM: run 76's per-round imputation is overwritten; run 78 variance is diffuse (top 100 battles hold 22%), so n_imputations 40 is the lever (§44 18.4).
+  - Project `.claude/settings.json` (untracked, user's choice): agent-skills, understand-anything, claude-code-setup and ARS plugins off for this project; `skillOverrides` test entry `ecc:aside` off. ecc stays enabled for its GateGuard hooks. If `aside` is gone from /skills in a new session, add the other 355 ecc skills.
+  - **Next:** (1) User: sign off or drop ov-0722..0736; F2 point 4. (2) Sonnet: F2 points 1-3 in a worktree, BMR review. (3) Overrides for Clarkson, Yi Gwang-ak, John son of Nicetas. (4) Refit 10 from resolve (2 new resolve LLM requests, classify mostly cached); decide n_imputations 40.
 
 - **2026-11-17 (resume here; handover-log §44 section 17). Refit 9 DONE and reviewed: model run 100 is the current internal ranking, not publishable.**
   - main 10000f5 + this handover commit (not pushed). `impute,model,evaluate,report` finished (log `corpus3_refit9h_20261116.log`, 4/4 stages pass, model 1 h 55 min). Model run 100, 2,821 generals, 514 headline. Warnings only: distributional_check, PPC category (same 11 strata as refit 8), 23 of top 50 outside the main component (was 25). Backup `data/backups/general_war_corpus3_20261117_post_refit9.dump`.

@@ -44,6 +44,7 @@ __all__ = [
     "LLM_FLOOR_BELOW_THRESHOLD",
     "MAX_PLAUSIBLE_AGE_YEARS",
     "MIN_COMMAND_AGE_YEARS",
+    "FUZZY_GUARD_SCORE_CEILING",
     "best_score",
     "career_clusters",
     "command_window",
@@ -52,6 +53,7 @@ __all__ = [
     "match_against_identities",
     "match_group",
     "rank_for_prompt",
+    "tokens_compatible",
     "viable_candidates",
 ]
 
@@ -108,6 +110,23 @@ _FUZZY_CONFIDENCE_CEILING: Final[float] = 0.92
 # authority behind it, so it is never as trusted as a Wikidata link.
 _CORPUS_CONFIDENCE_FACTOR: Final[float] = 0.9
 
+# Below this raw score a fuzzy link must also pass the token guard. WRatio
+# gives exactly 85.5 when two names share a single token and nothing else, and
+# a shared surname alone is not evidence: Popov, Hancock and Korean family
+# names (written first, with hyphenated syllables that fold apart) all collide.
+# Above it the guard would cut correct links such as "Pyrrhus of Epiru" ->
+# "Pyrrhus" until toponym and prefix handling exists.
+FUZZY_GUARD_SCORE_CEILING: Final[float] = 90.0
+# 80 rather than 85 so that Matvei/Matvey (83.3) counts as one name.
+_TOKEN_MATCH_RATIO: Final[float] = 80.0
+# Particles a mention may carry that a fuller form of the name spells
+# differently or drops ("Prince de Soubise" against "Prince of Soubise"). Only
+# stripped after the first token: le, du, da and di also open surnames
+# ("Le Duan"), and a leading one is the name, not a particle.
+_MENTION_PARTICLES: Final[frozenset[str]] = frozenset(
+    {"de", "von", "van", "of", "the", "la", "le", "du", "di", "da"}
+)
+
 # The longest plausible span between two battles of one commander's career.
 # Longer than any real career, deliberately: this gate exists to separate
 # "Scipio" in 202 BC from "Scipio" in 1500 AD, not to police career length.
@@ -129,6 +148,50 @@ def best_score(keys: Sequence[str], other_keys: Sequence[str]) -> float:
     if not keys or not other_keys:
         return 0.0
     return max(float(fuzz.WRatio(key, other)) for key in keys for other in other_keys)
+
+
+def _token_matches(token: str, other: str) -> bool:
+    if token == other:
+        return True
+    if len(token) == 1 or len(other) == 1:
+        # An initial stands for any name beginning with that letter.
+        short, long_ = (token, other) if len(token) == 1 else (other, token)
+        return long_.startswith(short)
+    return float(fuzz.ratio(token, other)) >= _TOKEN_MATCH_RATIO
+
+
+def _covers(tokens: Sequence[str], pool: Sequence[str], used: frozenset[int]) -> bool:
+    if not tokens:
+        return True
+    head, rest = tokens[0], tokens[1:]
+    return any(
+        index not in used and _token_matches(head, other) and _covers(rest, pool, used | {index})
+        for index, other in enumerate(pool)
+    )
+
+
+def tokens_compatible(mention_keys: Sequence[str], other_keys: Sequence[str]) -> bool:
+    """Say whether a mention's name tokens are all accounted for by another name.
+
+    Args:
+        mention_keys: The mention group's folded keys.
+        other_keys: A candidate's or identity's folded keys.
+
+    Returns:
+        True when, for some pair of keys, every token of the mention key is
+        matched by a distinct token of the other key. Tokens match when equal,
+        near-equal (transliteration), or an initial of the other token. The
+        other key may carry extra tokens. Particles on the mention side are
+        ignored, except as the first token.
+    """
+    for key in mention_keys:
+        tokens = [t for i, t in enumerate(key.split()) if i == 0 or t not in _MENTION_PARTICLES]
+        if not tokens:
+            continue
+        for other in other_keys:
+            if _covers(tokens, other.split(), frozenset()):
+                return True
+    return False
 
 
 def command_window(candidate: Candidate) -> tuple[int, int] | None:
@@ -546,6 +609,26 @@ def match_group(
         )
 
     if top_raw >= threshold:
+        if top_raw < FUZZY_GUARD_SCORE_CEILING and not tokens_compatible(
+            group.keys, candidate_keys(top)
+        ):
+            logger.info(
+                "resolve_fuzzy_guard_rejected",
+                group=group.key,
+                display_name=group.display_name,
+                candidate=top.label,
+                qid=top.qid,
+                score=top_raw,
+            )
+            return Decision(
+                status="ambiguous",
+                canonical_name=group.display_name,
+                method="llm_disambiguation",
+                score=top_raw,
+                runner_up=runner_up,
+                candidates_considered=len(viable),
+                reasoning=f"fuzzy match {top_raw:.1f} failed the token guard",
+            )
         if len(scored) == 1 or top_raw - runner_up_raw >= margin:
             return Decision(
                 status="linked",
@@ -640,6 +723,18 @@ def match_against_identities(
     runner_up_score = scored[1][0] if len(scored) > 1 else 0.0
 
     if top_score < threshold or (len(scored) > 1 and top_score - runner_up_score < margin):
+        return None
+
+    top_keys = [key for key in (fold(n) for n in (top.canonical_name, *top.aliases)) if key]
+    if top_score < FUZZY_GUARD_SCORE_CEILING and not tokens_compatible(group.keys, top_keys):
+        logger.info(
+            "resolve_fuzzy_guard_rejected",
+            group=group.key,
+            display_name=group.display_name,
+            candidate=top.canonical_name,
+            qid=top.qid,
+            score=top_score,
+        )
         return None
 
     return Decision(

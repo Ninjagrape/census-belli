@@ -2,7 +2,7 @@
 # All entries are commander_link value none: they remove a corpus_fuzzy mislink (resolve method corpus_fuzzy,
 # confidence 0.463, i.e. an 85.5 fuzzy score on a shared given name or surname token). A resolve re-run is needed.
 # The durable fix is a resolve guard (reject corpus_fuzzy below 0.5 unless the surname matches); see report.
-# NOTE: the real identity named in each note is from reviewer recall and NOT verified against the article; the mislink itself is certain from the names (Omar Abrash is not Omar Bradley, Hubert Rudofsky is not Hubert Pierlot, etc.). Check the article before sign-off.
+# 2026-11-21: notes rewritten from the local article HTML (Sonnet check, §44 18.1). Previously: the real identity was from reviewer recall; the mislink itself is certain from the names (Omar Abrash is not Omar Bradley, Hubert Rudofsky is not Hubert Pierlot, etc.). Check the article before sign-off.
 version: 1
 entries:
   - id: ov-0722
@@ -10,7 +10,7 @@ entries:
     target: {battle: Battle_for_Kvam-5d0c00748a, side: "United Kingdom", mention: "A. L. Kent-Lemon"}
     value: none
     source: "Wikipedia, 'Battle for Kvam' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Robert L. Eichelberger"
-    note: "British brigade commander at Kvam (25-26 April 1940); no Wikidata item in the corpus. Eichelberger was a US general (Biak, Eighth Army) and never at Kvam. His Kvam row is 0.05 'unknown'. Unlinked so no credit reaches Robert L. Eichelberger."
+    note: "Lt. Col. A. L. Kent-Lemon, commanding the York and Lancaster Regiment battalion, took over British command at Kvam at noon 25 April 1940 after Brig. Smyth was wounded (article body). Eichelberger was a US general, never at Kvam. Unlinked so no credit reaches Robert L. Eichelberger."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0723
@@ -18,7 +18,7 @@ entries:
     target: {battle: Battle_of_Tomasz_w_Lubelski-8076204223, side: "Nazi Germany", mention: "Leonard Wecker"}
     value: none
     source: "Wikipedia, 'Battle of Tomaszów Lubelski' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Nico Leonard Willem van Straten"
-    note: "Leonard Wecker was a German general (Army Group Centre staff / Wehrmacht commander in Poland 1939); matched to a Dutch general van Straten at corpus_fuzzy 0.463 (token 'Leonard'). Unlinked so no credit reaches Nico Leonard Willem van Straten."
+    note: "Infobox lists Leonard Wecker (red link, Nazi Germany flag) among the German commanders; no body text. Dutch general van Straten shares only the token Leonard. Unlinked so no credit reaches Nico Leonard Willem van Straten."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0724
@@ -26,7 +26,7 @@ entries:
     target: {battle: Valley_of_Tears-a38cd7a95f, side: "Ba'athist Syria", mention: "Brig. Gen. Omar Abrash"}
     value: none
     source: "Wikipedia, 'Valley of Tears' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Omar Bradley"
-    note: "Syrian 7th Infantry Division commander, not Omar Bradley. Row is a default_split 0.5 unknown on a defeat. Unlinked so no credit reaches Omar Bradley."
+    note: "Brig. Gen. Omar Abrash (killed), commander of the Syrian 7th Division per the article; not Omar Bradley. Unlinked so no credit reaches Omar Bradley."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0725
@@ -34,7 +34,7 @@ entries:
     target: {battle: Skirmish_at_Island_Mound-131bbe5cef, side: "Confederate States", mention: "Dick Hancock"}
     value: none
     source: "Wikipedia, 'Skirmish at Island Mound' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Winfield Scott Hancock"
-    note: "A Missouri/Kansas militia officer at Island Mound (1862), not W. S. Hancock; default_split 0.33 on a defeat. Unlinked so no credit reaches Winfield Scott Hancock."
+    note: "Dick Hancock led local Confederate guerrillas with Bill Truman at Island Mound, 1862 (article body); not W. S. Hancock. Unlinked so no credit reaches Winfield Scott Hancock."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0726
@@ -42,7 +42,7 @@ entries:
     target: {battle: Defense_of_Tula-246f9dfbfc, side: "Soviet Union", mention: "Vasilii Stepanovich Popov"}
     value: none
     source: "Wikipedia, 'Battle of Tula' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Markian Popov"
-    note: "Vasily Stepanovich Popov is a different officer (Soviet 1941 Tula defence); Markian Popov was not at Tula and is credited field_commander 0.7 on a victory. Unlinked so no credit reaches Markian Popov."
+    note: "Maj. Gen. Vasilii Stepanovich Popov, appointed commander of the Tula Defense Zone in October 1941 (article body). Markian Popov is a different officer. Unlinked so no credit reaches Markian Popov."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0727
@@ -50,7 +50,7 @@ entries:
     target: {battle: Operation_Cowboy-dc4a5d2472, side: "United States", mention: "Lt.Col. Hubert Rudofsky"}
     value: none
     source: "Wikipedia, 'Operation Cowboy' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Hubert Pierlot"
-    note: "Rudofsky was a Czech/US 2nd Cavalry officer in Operation Cowboy 1945; Pierlot was Belgian prime minister. Unlinked so no credit reaches Hubert Pierlot."
+    note: "Lt. Col. Hubert Rudofsky, the German officer commanding the veterinarians at the Hostau stud farm (article body), listed in the first infobox column under a Nazi Germany flag, so side 'United States' is a parse artefact. Hubert Pierlot was Belgian prime minister. Unlinked so no credit reaches Hubert Pierlot."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0728
@@ -58,7 +58,7 @@ entries:
     target: {battle: Battle_of_Bataan_1945-932b715fdd, side: "United States", mention: "Henry L.C. Jones"}
     value: none
     source: "Wikipedia, 'Battle of Bataan' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Henry Maitland Wilson, 1st Baron Wilson"
-    note: "Henry L. C. Jones was a US Army brigadier (Philippine Division); Wilson (British) was not at Bataan. Unlinked so no credit reaches Henry Maitland Wilson, 1st Baron Wilson."
+    note: "Maj. Gen. Henry L. C. Jones, commander of the US 38th Infantry Division, XI Corps (article body); Wilson (British) was not at Bataan. Unlinked so no credit reaches Henry Maitland Wilson, 1st Baron Wilson."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0729
@@ -66,7 +66,7 @@ entries:
     target: {battle: Siege_of_Namwon-a121a0a4cb, side: "Korean Garrison", mention: "Jong Sok-won"}
     value: none
     source: "Wikipedia, 'Siege of Namwon' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Won Gyun"
-    note: "Jeong Gi-won / Jeong Seok-won vs the Namwon garrison; Won Gyun was the Joseon naval commander, not at Namwon. Unlinked so no credit reaches Won Gyun."
+    note: "Infobox lists Jong Sok-won (red link) among the Korean commanders at Namwon, no other detail. Won Gyun was a Joseon naval commander, not at Namwon. Unlinked so no credit reaches Won Gyun."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0730
@@ -74,7 +74,7 @@ entries:
     target: {battle: Siege_of_Namwon-a121a0a4cb, side: "Korean Garrison", mention: "Ma Ung-bang"}
     value: none
     source: "Wikipedia, 'Siege of Namwon' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Ma Gui"
-    note: "Ma Ung-bang is not Ming general Ma Gui. Unlinked so no credit reaches Ma Gui."
+    note: "Ma Ung-bang (killed, red link) is on the Korean list at Namwon; Ma Gui was a Ming general. Unlinked so no credit reaches Ma Gui."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0731
@@ -82,7 +82,7 @@ entries:
     target: {battle: Battle_of_Myeongnyang-c67e641032, side: "Joseon", mention: "Kim Ŏkch'u"}
     value: none
     source: "Wikipedia, 'Battle of Myeongnyang' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Kim Su"
-    note: "Separate Joseon officers; Kim Ŏkch'u and Kim Ŭngham are both merged into one 'Kim Su' general (id 1891). Unlinked so no credit reaches Kim Su."
+    note: "Kim Ŏkch'u, newly appointed Jeolla Right Naval Commander at Myeongnyang (article body), shares only the surname Kim with Kim Su. Unlinked so no credit reaches Kim Su."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0732
@@ -90,7 +90,7 @@ entries:
     target: {battle: Battle_of_Myeongnyang-c67e641032, side: "Joseon", mention: "Kim Ŭngham"}
     value: none
     source: "Wikipedia, 'Battle of Myeongnyang' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Kim Su"
-    note: "See Kim Ŏkch'u. Unlinked so no credit reaches Kim Su."
+    note: "Kim Ŭngham, central squadron leader at Myeongnyang (article body). See Kim Ŏkch'u. Unlinked so no credit reaches Kim Su."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0733
@@ -98,7 +98,7 @@ entries:
     target: {battle: Battle_of_Chilcheollyang-c4cefeb0ed, side: "Joseon", mention: "Pae Sŏl"}
     value: none
     source: "Wikipedia, 'Battle of Chilcheollyang' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Pae Hŭng-nip"
-    note: "Pae Sŏl (Gyeongsang naval officer) is not Pae Hung-nip. Unlinked so no credit reaches Pae Hŭng-nip."
+    note: "Pae Sŏl withdrew 12 ships at Chilcheollyang (article body); Pae Hŭngnip is a separate person in the same infobox, so both currently sit on one Q-id. Unlinked so no credit reaches Pae Hŭng-nip."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0734
@@ -106,7 +106,7 @@ entries:
     target: {battle: Battle_of_Chungju-7aac55c4b8, side: "Kingdom of Joseon", mention: "Byeon Gi"}
     value: none
     source: "Wikipedia, 'Battle of Ch'ungju' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Jeong Ki-ryong"
-    note: "Byeon Gi (Joseon officer at Chungju 1592) is not Jeong Ki-ryong. Unlinked so no credit reaches Jeong Ki-ryong."
+    note: "Byeon Gi (killed, red link) is a Joseon commander listed at Chungju beside Yi Il; Jeong Ki-ryong is not in this battle. Unlinked so no credit reaches Jeong Ki-ryong."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0735
@@ -114,7 +114,7 @@ entries:
     target: {battle: Pukkwan_campaign-f563293007, side: "Japan", mention: "Kuk Sep'il"}
     value: none
     source: "Wikipedia, 'Battle of Bukgwan' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Yi Il"
-    note: "Jeong Mun-bu / Kuk Sep'il is not Yi Il. Unlinked so no credit reaches Yi Il."
+    note: "Kuk Sep'il of Kyongsong, a Hamgyong local who defected to Kato with Kuk Kyongin and Chong Malsu (article body); Yi Il is a different officer. Unlinked so no credit reaches Yi Il."
     reviewed: {by: pending, "on": null}
 
   - id: ov-0736
@@ -122,5 +122,5 @@ entries:
     target: {battle: Battles_of_El_Bruch-87ab3cfd41, side: "Spain", mention: "Joan Baiget"}
     value: none
     source: "Wikipedia, 'Battles of El Bruch' infobox; resolution_log.jsonl: corpus_fuzzy 0.463 to Juan Miguel de Vives y Feliu"
-    note: "Joan Baiget was a Catalan somatén leader, not Vives. Unlinked so no credit reaches Juan Miguel de Vives y Feliu."
+    note: "Joan Baiget, Spanish commander listed beside Antoni Franch i Estalella at El Bruch (no role given in the article). Unlinked so no credit reaches Juan Miguel de Vives y Feliu."
     reviewed: {by: pending, "on": null}

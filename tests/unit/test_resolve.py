@@ -58,6 +58,8 @@ from pipeline.resolvers.candidates import (
     collect_query_names,
     fetch_candidates,
 )
+from pipeline.resolvers.matcher import tokens_compatible
+from pipeline.resolvers.names import fold
 from pipeline.resolvers.records import BattleContext
 from pipeline.stages.resolve import LazyService, _build_identities, resolve_groups
 
@@ -495,6 +497,134 @@ def test_the_career_gate_blocks_a_match_across_centuries() -> None:
     )
     stray = _group("Scipio Africanus", year=1500, battle="Battle of Cerignola")
     assert match_against_identities(stray, anchors) is None
+
+
+# ─── Fuzzy token guard ───────────────────────────────────────────────────────
+
+
+def _compatible(mention: str, other: str) -> bool:
+    return tokens_compatible(name_keys(mention), [fold(other)])
+
+
+@pytest.mark.parametrize(
+    ("mention", "other"),
+    [
+        ("A. L. Kent-Lemon", "Robert L. Eichelberger"),
+        ("Vasilii Stepanovich Popov", "Markian Popov"),
+        ("Dick Hancock", "Winfield Scott Hancock"),
+        ("Kim Ŏkch'u", "Kim Su"),
+        ("Jong Sok-won", "Won Gyun"),
+        ("Kuk Sep'il", "Yi Il"),
+        ("Brig. Gen. Omar Abrash", "Omar Bradley"),
+        ("William F. Wood", "William Frederick Woodington"),
+        ("Le Duan", "Duan Qirui"),
+    ],
+)
+def test_the_token_guard_rejects_a_single_shared_token(mention: str, other: str) -> None:
+    assert not _compatible(mention, other)
+
+
+@pytest.mark.parametrize(
+    ("mention", "other"),
+    [
+        ("Emanuel Schustekh", "Emanuel Freiherr von Schustekh-Herve"),
+        ("Martin Teimer", "Martin Rochus Teimer"),
+        ("Prince de Soubise", "Charles, Prince of Soubise"),
+        ("Nikolai Klykov", "Nikolay Klykov"),
+        ("J. E. B. Stuart", "James Ewell Brown Stuart"),
+    ],
+)
+def test_the_token_guard_keeps_fuller_names_initials_and_transliterations(
+    mention: str, other: str
+) -> None:
+    assert _compatible(mention, other)
+
+
+# Every corpus3 fuzzy link scoring below the ceiling: (mention, canonical, kept).
+_CORPUS3_FUZZY_ROWS: list[tuple[str, str, bool]] = [
+    ("Don Manuel Norates", "Manuel Alberto Freire de Andrade y Armijo", False),
+    ("A. L. Kent-Lemon", "Robert L. Eichelberger", False),
+    ("al-Malik ibn Shu'aib", "ʻAbd al-kabīr alghāfiqy", False),
+    ("Joseph Kapitz", "Joseph de Goislard de Monsabert", False),
+    ("Muhammad Zikry", "Fouad Mohamed Abou Zikry", False),
+    ("Henry L.C. Jones", "Henry Maitland Wilson, 1st Baron Wilson", False),
+    ("Pae Sŏl", "Pae Hŭng-nip", False),
+    ("Byeon Gi", "Jeong Ki-ryong", False),
+    ("William F. Wood", "William Frederick Woodington", False),
+    ("Emanuel Schustekh", "Emanuel Freiherr von Schustekh-Herve", True),
+    ("Ivan Dorokhov", "Ivan Fyodorovich Emme", False),
+    ("Kim Ŏkch'u", "Kim Su", False),
+    ("Kim Ŭngham", "Kim Su", False),
+    ("Prince de Soubise", "Charles, Prince of Soubise", True),
+    ("Leonard Wecker", "Nico Leonard Willem van Straten", False),
+    ("Dominique Piron", "Dominique Prosper de Chermont", False),
+    ("Martin Teimer", "Martin Rochus Teimer", True),
+    ("Joan Baiget", "Juan Miguel de Vives y Feliu", False),
+    ("Vasilii Stepanovich Popov", "Markian Popov", False),
+    ("Giannis Zevgos", "Yannis Zevgos", False),
+    ("Lt.Col. Hubert Rudofsky", "Hubert Pierlot", False),
+    ("Kuk Sep'il", "Yi Il", False),
+    ("Ma Ung-bang", "Ma Gui", False),
+    ("Jong Sok-won", "Won Gyun", False),
+    ("Dick Hancock", "Winfield Scott Hancock", False),
+    ("Lt. Col. Mustafa Sharba", "Mustafa Tlass", False),
+    ("Brig. Gen. Omar Abrash", "Omar Bradley", False),
+]
+
+
+@pytest.mark.parametrize(("mention", "other", "kept"), _CORPUS3_FUZZY_ROWS)
+def test_the_token_guard_on_corpus3_fuzzy_rows(mention: str, other: str, kept: bool) -> None:
+    assert _compatible(mention, other) is kept
+
+
+def test_the_token_guard_needs_a_distinct_token_for_each_mention_token() -> None:
+    assert not _compatible("J. J. Stuart", "James Stuart")
+
+
+def test_corpus_fuzzy_below_the_ceiling_is_refused_on_incompatible_tokens() -> None:
+    anchors = _anchor(
+        "Markian Popov", _candidate("Q9", "Markian Popov", 1800, 1870), year=-30, battle="Actium"
+    )
+    group = _group("Vasilii Stepanovich Popov")
+
+    with capture_logs() as logs:
+        attached = match_against_identities(group, anchors)
+
+    assert attached is None
+    assert [e["event"] for e in logs] == ["resolve_fuzzy_guard_rejected"]
+
+
+def test_corpus_fuzzy_at_or_above_the_ceiling_is_left_alone() -> None:
+    # Boundary test of the ceiling, not an endorsement: Clark -> Clarkson is a
+    # known wrong link that needs an override.
+    anchors = _anchor(
+        "Thomas S. Clarkson",
+        _candidate("Q8", "Thomas S. Clarkson", -60, 0),
+        year=-30,
+        battle="Actium",
+    )
+    attached = match_against_identities(_group("Thomas S. Clark"), anchors)
+
+    assert attached is not None
+    assert attached.method == "corpus_fuzzy"
+    assert attached.score is not None and attached.score >= 90.0
+
+
+def test_fuzzy_contextual_failing_the_guard_goes_to_the_llm() -> None:
+    candidate = _candidate("Q7", "Markian Popov", -60, 0)
+    decision = match_group(_group("Vasilii Stepanovich Popov"), [candidate])
+
+    assert decision.status == "ambiguous"
+    assert decision.method == "llm_disambiguation"
+    assert "token guard" in decision.reasoning
+
+
+def test_fuzzy_contextual_passing_the_guard_still_links() -> None:
+    candidate = _candidate("Q6", "Martin Rochus Teimer", -60, 0)
+    decision = match_group(_group("Martin Teimer"), [candidate])
+
+    assert decision.status == "linked"
+    assert decision.method == "fuzzy_contextual"
 
 
 # ─── Disambiguation ──────────────────────────────────────────────────────────
