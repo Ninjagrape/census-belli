@@ -3704,3 +3704,27 @@ entries:
     source: "Wikipedia, 'Battle of the Atlantic' (3 September 1939 - 8 May 1945)"
     note: "Six-year theatre-wide naval campaign, typed naval. UK side has 11 commanders on an equal default_split. The other war-scale rows with large sides (1948 war, Voronezh, Bagration, Barbarossa, Suez, Yom Kippur) are already typed campaign and excluded by the model; this brings the Atlantic in line (F2 fix 4, handover-log 44 section 18.3)."
     reviewed: {by: lee, "on": 2026-11-21}
+
+  - id: ov-0738
+    kind: commander_link
+    target: {battle: Battle_of_Ponchatoula-26021c8554, side: United States (Union), mention: "Thomas S. Clark"}
+    value: none
+    source: "Wikipedia, 'Battle of Ponchatoula', infobox (plain text 'Thomas S. Clark') and body ('Col. Thomas S. Clark of the 6th Michigan', order of battle 'Col. Thomas S. Clark, of the 6th Michigan')"
+    note: "resolve linked the mention to Thomas S. Clarkson (Q7793719) by fuzzy_contextual score 90.3, just above the fuzzy guard band (handover-log 44 section 18.2). The article consistently names Col. Clark of the 6th Michigan Infantry and never links him. Unlinked so no credit reaches Clarkson."
+    reviewed: {by: claude-opus, "on": 2026-11-21}
+
+  - id: ov-0739
+    kind: commander_link
+    target: {battle: Siege_of_Jinju_1592-e0e877f7d4, side: "Korean army, citizens", mention: "Yi Gwang-ak"}
+    value: none
+    source: "Wikipedia, 'Siege of Jinju (1592)', infobox ('[[:ko:이광악|Yi Gwang-ak]]') and section 'Military strength' (Yi Gwang-ak, 100 soldiers)"
+    note: "resolve linked the mention to Yi Gwang (Q8053449, Jeolla governor at Yongin and Jeonju) by corpus_fuzzy score 95. The article links Yi Gwang-ak to a separate Korean Wikipedia article (이광악), not to Yi Gwang (이광). Unlinked so Jinju is not credited to Yi Gwang."
+    reviewed: {by: claude-opus, "on": 2026-11-21}
+
+  - id: ov-0740
+    kind: commander_link
+    target: {battle: Battle_of_Dara-b9b92ccca5, side: Byzantine Empire, mention: "John son of Nicetas"}
+    value: none
+    source: "Wikipedia, 'Battle of Dara', infobox (plain text 'John son of Nicetas') and section on deployment ('the Byzantine right mirrored this arrangement under John son of Nicetas')"
+    note: "resolve linked the mention to John the Sanguinary (Q704662, nephew of Vitalian, active in Italy 537-553) by corpus_fuzzy score 90, sharing only the given name. The article never links John son of Nicetas and the patronymic marks a different man. Unlinked so Dara (530) is not credited to Q704662."
+    reviewed: {by: claude-opus, "on": 2026-11-21}
