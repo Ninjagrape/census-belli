@@ -173,7 +173,9 @@ class ModelCounts:
     sides_subordinate_latent: int = 0
     generals_superior_only: int = 0
     # Over every input side, before exclusions: the denominators of the
-    # exclusion_concentration gate.
+    # exclusion_concentration gate. ``sides_default_split_all`` counts the
+    # sides classified unattributed (default_split or LLM-unknown credit),
+    # whether or not the battle is later excluded.
     sides_multi_commander_all: int = 0
     sides_default_split_all: int = 0
     max_weight_deviation: float = 0.0

@@ -1022,3 +1022,174 @@ def test_validate_side_accepts_a_lone_superior_partial_row_with_zero_weight() ->
     decision = replace(_d(1, "theatre_commander", 0, 0.0), attribution_method="superior_partial")
 
     assert validate_side([decision]) is None
+
+
+# ─── Duplicate names and co-equal rank 0 (F2) ──────────────────────────────
+
+
+def _entry(name: str, role: str, rank: int, weight: float, **extra: object) -> dict[str, object]:
+    return {
+        "name": name,
+        "command_role": role,
+        "hierarchy_rank": rank,
+        "attribution_weight": weight,
+        **extra,
+    }
+
+
+def _granicus_side() -> SideGroup:
+    return _side(
+        _commander(1, "Alexander", listing_order=0),
+        _commander(2, "Amyntas", listing_order=1),
+        _commander(3, "Amyntas", listing_order=2),
+        _commander(4, "Philip", listing_order=3),
+        _commander(5, "Philip", listing_order=4),
+        _commander(6, "Parmenion", listing_order=5),
+    )
+
+
+def test_duplicate_names_are_paired_with_commanders_in_listing_order() -> None:
+    data = {
+        "classifications": [
+            _entry("Alexander", "field_commander", 0, 0.48),
+            _entry("Amyntas", "subordinate", 1, 0.10, reports_to="Alexander"),
+            _entry("Amyntas", "subordinate", 1, 0.05, reports_to="Alexander"),
+            _entry("Philip", "subordinate", 1, 0.12, reports_to="Alexander"),
+            _entry("Philip", "subordinate", 1, 0.10, reports_to="Alexander"),
+            _entry("Parmenion", "subordinate", 1, 0.15, reports_to="Alexander"),
+        ],
+    }
+
+    decisions = apply_llm_classification(_granicus_side(), data)
+    by_id = {d.bc_id: d for d in decisions}
+
+    assert all(d.attribution_method == "llm" for d in decisions)
+    assert [d.bc_id for d in decisions] == [1, 2, 3, 4, 5, 6]
+    assert by_id[1].attribution_weight == pytest.approx(0.48)
+    assert by_id[2].attribution_weight == pytest.approx(0.10)
+    assert by_id[3].attribution_weight == pytest.approx(0.05)
+    assert by_id[4].attribution_weight == pytest.approx(0.12)
+    assert by_id[5].attribution_weight == pytest.approx(0.10)
+    assert by_id[2].reports_to_bc_id == 1
+
+
+def test_divergent_duplicate_entries_are_flagged_for_review() -> None:
+    data = {
+        "classifications": [
+            _entry("Alexander", "field_commander", 0, 0.48),
+            _entry("Amyntas", "subordinate", 1, 0.10, reports_to="Alexander"),
+            _entry("Amyntas", "subordinate", 1, 0.05, reports_to="Alexander"),
+            _entry("Philip", "subordinate", 1, 0.11, reports_to="Alexander"),
+            _entry("Philip", "subordinate", 1, 0.11, reports_to="Alexander"),
+            _entry("Parmenion", "subordinate", 1, 0.15, reports_to="Alexander"),
+        ],
+    }
+
+    by_id = {d.bc_id: d for d in apply_llm_classification(_granicus_side(), data)}
+
+    for bc_id in (2, 3):
+        assert by_id[bc_id].needs_review
+        assert "paired by listing order" in by_id[bc_id].reason
+    for bc_id in (1, 4, 5, 6):
+        assert not by_id[bc_id].needs_review
+
+
+def test_an_extra_duplicate_entry_is_dropped() -> None:
+    side = _side(_commander(1, "Alexander"), _commander(2, "Philip"), _commander(3, "Philip"))
+    data = {
+        "classifications": [
+            _entry("Alexander", "field_commander", 0, 0.6),
+            _entry("Philip", "subordinate", 1, 0.2),
+            _entry("Philip", "subordinate", 1, 0.1),
+            _entry("Philip", "subordinate", 1, 0.1),
+        ],
+    }
+
+    decisions = apply_llm_classification(side, data)
+
+    assert all(d.attribution_method == "llm" for d in decisions)
+    assert decisions[1].attribution_weight == pytest.approx(0.2 / 0.9)
+    assert decisions[2].attribution_weight == pytest.approx(0.1 / 0.9)
+
+
+def test_a_missing_duplicate_entry_still_rejects_the_answer() -> None:
+    side = _side(_commander(1, "Alexander"), _commander(2, "Philip"), _commander(3, "Philip"))
+    data = {
+        "classifications": [
+            _entry("Alexander", "field_commander", 0, 0.8),
+            _entry("Philip", "subordinate", 1, 0.2),
+        ],
+    }
+
+    decisions = apply_llm_classification(side, data)
+
+    assert all(d.attribution_method != "llm" for d in decisions)
+    assert all(d.needs_review for d in decisions)
+
+
+def test_reports_to_naming_a_duplicated_name_resolves_to_none() -> None:
+    side = _side(_commander(1, "Alexander"), _commander(2, "Philip"), _commander(3, "Philip"))
+    data = {
+        "classifications": [
+            _entry("Alexander", "field_commander", 0, 0.6),
+            _entry("Philip", "subordinate", 1, 0.2, reports_to="Alexander"),
+            _entry("Philip", "subordinate", 1, 0.2, reports_to="Philip"),
+        ],
+    }
+
+    decisions = apply_llm_classification(side, data)
+
+    assert all(d.attribution_method == "llm" for d in decisions)
+    assert decisions[1].reports_to_bc_id == 1
+    assert decisions[2].reports_to_bc_id is None
+
+
+def test_all_unknown_llm_rank_zero_is_accepted_with_the_llm_weights() -> None:
+    side = _side(_commander(1, "Ney"), _commander(2, "Soult"), _commander(3, "Murat"))
+    data = {
+        "classifications": [
+            _entry("Ney", "unknown", 0, 0.5, confidence=0.4),
+            _entry("Soult", "unknown", 0, 0.3, confidence=0.4),
+            _entry("Murat", "unknown", 0, 0.2, confidence=0.4),
+        ],
+    }
+
+    decisions = apply_llm_classification(side, data)
+
+    assert all(d.attribution_method == "llm" for d in decisions)
+    assert [d.attribution_weight for d in decisions] == pytest.approx([0.5, 0.3, 0.2])
+
+
+@pytest.mark.parametrize(
+    "roles",
+    [
+        ("field_commander", "supreme_commander"),
+        ("theatre_commander", "theatre_commander"),
+        ("field_commander", "theatre_commander"),
+        ("field_commander", "unknown"),
+        ("supreme_commander", "unknown"),
+    ],
+)
+def test_validate_side_accepts_command_level_rank_zero_sets(roles: tuple[str, str]) -> None:
+    decisions = [_d(1, roles[0], 0, 0.5), _d(2, roles[1], 0, 0.5)]
+
+    assert validate_side(decisions) is None
+
+
+def test_validate_side_still_rejects_a_non_command_role_at_rank_zero_with_another() -> None:
+    for role in ("subordinate", "sovereign", "nominal"):
+        decisions = [_d(1, "field_commander", 0, 0.5), _d(2, role, 0, 0.5)]
+
+        problem = validate_side(decisions)
+
+        assert problem is not None
+        assert "share hierarchy rank 0" in problem
+
+
+def test_validate_side_rejects_an_unknown_rank_zero_row_with_another_method() -> None:
+    decisions = [
+        _d(1, "field_commander", 0, 0.5),
+        replace(_d(2, "unknown", 0, 0.5), attribution_method="manual"),
+    ]
+
+    assert validate_side(decisions) is not None

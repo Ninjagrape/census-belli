@@ -18,7 +18,7 @@ from pipeline.modelers.records import (
     DesignParams,
     SideInput,
 )
-from tests.unit.modelers_helpers import battle, side
+from tests.unit.modelers_helpers import battle, cmd, side
 
 
 @pytest.mark.parametrize(
@@ -137,6 +137,47 @@ def test_unknown_and_unattributed_classification() -> None:
 def test_single_commander_default_split_is_named() -> None:
     design = build_design(battle(1, (1,), (2,), method="default_split"))
     assert design.side_kind.tolist() == [KIND_NAMED, KIND_NAMED]
+
+
+def _mixed_side(rows: tuple[tuple[int, str, str | None], ...]) -> list[SideInput]:
+    a = SideInput(
+        side_id=0,
+        battle_id=1,
+        year=1800,
+        outcome="victory",
+        is_defender=None,
+        commanders=tuple(cmd(g, 1.0 / len(rows), m, r) for g, m, r in rows),
+    )
+    return [a, side(1, 1, (9,), outcome="defeat")]
+
+
+def test_all_unknown_llm_side_is_unattributed() -> None:
+    design = build_design(_mixed_side(((1, "llm", "unknown"), (2, "llm", "unknown"))))
+    assert design.side_kind.tolist()[0] == KIND_UNATTRIBUTED
+    assert design.counts.sides_unattributed == 1
+    assert design.counts.sides_default_split_all == 1
+
+
+def test_all_default_split_side_is_unattributed() -> None:
+    design = build_design(
+        _mixed_side(((1, "default_split", None), (2, "default_split", "unknown")))
+    )
+    assert design.side_kind.tolist()[0] == KIND_UNATTRIBUTED
+    assert design.counts.sides_default_split_all == 1
+
+
+def test_field_plus_unknown_llm_side_stays_named() -> None:
+    design = build_design(_mixed_side(((1, "llm", "field_commander"), (2, "llm", "unknown"))))
+    assert design.side_kind.tolist()[0] == KIND_NAMED
+    assert design.counts.sides_default_split_all == 0
+    assert design.counts.sides_multi_commander_all == 1
+
+
+def test_single_credited_unknown_llm_general_stays_named() -> None:
+    sides = _mixed_side(((1, "llm", "unknown"), (1, "llm", "unknown")))
+    design = build_design(sides)
+    assert design.side_kind.tolist()[0] == KIND_NAMED
+    assert design.counts.sides_default_split_all == 0
 
 
 def test_no_creditable_side_excluded() -> None:

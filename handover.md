@@ -11,9 +11,16 @@ would otherwise get it wrong. Session narratives go in
 Code comments cite "handover §9.3" (a file in `docs/handover/`) and
 "handover-log §16" (a file in `docs/handover-log/`).
 
-Last updated: 2026-11-21 (refit 10 prep; see §000 "2026-11-21").
+Last updated: 2026-11-22 (refit 10 running; see §000 "2026-11-21 late").
 
 ## 000. 2026-10-29/30: corpus3 seed, overrides ov-0101..0104, crawl
+
+- **2026-11-21 late (resume here; handover-log §44 section 18.6). Refit 10 IN PROGRESS.**
+  - main 1d6f766 + docs (not pushed). F2 points 1-3 merged (wip/f2-split; BMR GO with changes, HIGH fixed: R1 in `design.py` now treats all-`unknown` LLM sides as unattributed). ov-0738..0740 added (Clark, Yi Gwang-ak, John son of Nicetas, all `commander_link none`). n_imputations 40 (agents/impute.yaml + ImputeParams default); decision: m = 40 satisfies the FMI gate, do not raise m again for it. Unit 2989 pass.
+  - `ecc:aside` still listed in the skill list, and the plugins set off in project `.claude/settings.json` still load, so that file does not seem to take effect; the 355 skillOverrides were not added.
+  - Backup `data/backups/general_war_corpus3_20261121_pre_refit10.dump`. Resolve (log `corpus3_refit10a`): overrides 374 entries, 0 unmatched; guard rejected 48 distinct candidates, every correct one still linked by infobox wikilink; 3 deferred (Wood NEW_ENTITY, Zevgos Q12875216, William Fraser UNCERTAIN), answered by Haiku, imported.
+  - Resolve done (log `corpus3_refit10b`); reconcile died when the laptop lid closed (SetThreadExecutionState does not stop lid-close sleep; the pytensor `DimShuffle ... scalar_op` traceback in the log is a benign fusion warning, also in refit 9). Reconcile done (log `corpus3_refit10c`, 3 h 32 min, gates pass, warning troop_span 2 as refit 9); classify deferred 24 (only 3 answers rejected, "no rank 0", vs 120 in refit 9), answered by Sonnet, imported. Backup `general_war_corpus3_20261122_post_reconcile10.dump`. Log `corpus3_refit10d`: classify pass (warning all_commanders_classified 568, was 610; default_split now 3 sides / 6 rows, was 120 / 499; llm 1,579 sides), impute pass (43 min, m = 40, warning distributional_check), model pass (3 h 53 min, pooled run 145, 2,848 generals). Model warnings: **fmi_top_generals now passes**; PPC category (defeat, victory); **circularity beta_force gap 0.080 > limit 0.071 (refit 9: 0.060 / 0.066), BMR to look at**; 23 of top 50 outside the main component. Backup `general_war_corpus3_20261122_post_model10.dump`. **Evaluate was killed** (laptop off 2026-11-22 ~22:40 local, 1 h in). **Next:** re-run `evaluate,report` only (refit 9 evaluate took 5 h 23 min, likely more at m = 40), keep the laptop open; then compare top 50 with run 100, then bayesian-model-reviewer and historiography-reviewer. Worker notes: Siege of Breda missingness request says troop_total missing while its context lists both totals (check); Qadisiyyah, 8 of 13 commanders not in the excerpt (placeholder weights, needs_review).
+  - Odd, pre-existing: James H. Ledlie resolves by infobox wikilink to canonical name "James pp"; check.
 
 - **2026-11-21 (resume here; handover-log §44 section 18). Refit 10 prep: resolve guard merged, F2 diagnosed, nothing running.**
   - main f5b3cc0 (not pushed). Resolve token guard for fuzzy links below 90 merged (§44 18.2, 18.5); BMR GO with changes; unit 2970 pass. On corpus3 it rejects all 22 floor links, Wood and Zevgos (the latter two go to LLM disambiguation).

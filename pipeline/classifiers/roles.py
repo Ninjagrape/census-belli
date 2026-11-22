@@ -89,10 +89,18 @@ _ROLE_BASE_SCORE: Final[dict[str, float]] = {
 # Tolerance for "weights sum to 1" in validate_side.
 _WEIGHT_SUM_TOLERANCE: Final = 1e-6
 
+# Roles that may share hierarchy rank 0 with each other (co-command) in validate_side.
+_COMMAND_LEVEL_ROLES: Final[frozenset[str]] = frozenset(
+    {"field_commander", "theatre_commander", "supreme_commander"}
+)
+
 # Roles that field_commander.rule_roles path checks as valid siblings.
 _NON_FIELD_ROLES: Final[frozenset[str]] = frozenset(
     {"sovereign", "supreme_commander", "theatre_commander", "subordinate", "nominal"}
 )
+
+# Methods whose rank-0 'unknown' rows count as co-equal in validate_side.
+_CO_EQUAL_UNKNOWN_METHODS: Final[frozenset[str]] = frozenset({"llm", "default_split"})
 
 _WHITESPACE_RE: Final = re.compile(r"\s+")
 
@@ -311,8 +319,8 @@ def _default_split_decisions(commanders: Sequence[CommanderRow]) -> list[RoleDec
         so any unequal split built on it would be systematically biased.
         Every commander gets hierarchy_rank 0 because an unknown role means
         nobody can be placed beneath anyone else; this is the one case where
-        several rank-0 rows are valid without being field commanders, and
-        :func:`validate_side` allows it for 'default_split' rows only.
+        several rank-0 rows are valid without being field commanders;
+        :func:`validate_side` also allows it for 'llm' unknown rows.
     """
     weights = _normalize_weights([1.0] * len(commanders))
     reason = (
@@ -377,8 +385,11 @@ def validate_side(decisions: Sequence[RoleDecision]) -> str | None:
         problem. Rules: weights sum to 1 within 1e-6 (a side whose only
         positive-weight row has method ``superior_partial`` instead sums to
         that weight, 0 <= w < 1); at least one rank-0
-        row, and exactly one unless every rank-0 row is a field commander
-        (co-command) or a 'default_split' unknown (co-equal unknowns);
+        row, and exactly one unless every rank-0 row is command-level
+        (field, theatre or supreme commander: co-command) or an 'unknown'
+        with method 'llm' or 'default_split' (co-equal unknowns, which may
+        be mixed with command-level roles); any other role at rank 0
+        alongside another rank-0 row is rejected;
         ``reports_to_bc_id`` names another commander on this side and the
         links contain no cycle. Zero-weight 'unknown' rows are ignored when
         counting rank-0 rows.
@@ -396,8 +407,8 @@ def validate_side(decisions: Sequence[RoleDecision]) -> str | None:
     if not top:
         return "no commander has hierarchy rank 0"
     co_equal = all(
-        d.command_role == "field_commander"
-        or (d.command_role == "unknown" and d.attribution_method == "default_split")
+        d.command_role in _COMMAND_LEVEL_ROLES
+        or (d.command_role == "unknown" and d.attribution_method in _CO_EQUAL_UNKNOWN_METHODS)
         for d in top
     )
     if len(top) > 1 and not co_equal:
@@ -475,24 +486,28 @@ def classify_side_roles(side: SideGroup) -> list[RoleDecision]:
 
 def _match_commander(
     name: str,
-    by_key: dict[str, CommanderRow],
+    by_key: dict[str, list[CommanderRow]],
     by_surname: dict[str, list[CommanderRow]],
 ) -> CommanderRow | None:
     """Find the commander on this side an LLM-supplied name refers to.
 
     Args:
         name: A name from the response.
-        by_key: Commanders keyed by :func:`normalize_name` of the full name.
+        by_key: Commanders grouped by :func:`normalize_name` of the full name,
+            in listing order.
         by_surname: Commanders grouped by the casefolded last token of the name.
 
     Returns:
         The commander whose full name matches, else the commander whose
         surname matches when exactly one commander on the side has it. None
-        when nothing matches or the surname is shared.
+        when nothing matches, the surname is shared, or several commanders
+        share the full name (ambiguous here; the duplicate-name pairing in
+        :func:`apply_llm_classification` handles response entries).
     """
     key = normalize_name(name)
     if key in by_key:
-        return by_key[key]
+        same_name = by_key[key]
+        return same_name[0] if len(same_name) == 1 else None
     if not key:
         return None
     candidates = by_surname.get(key.rsplit(" ", 1)[-1], [])
@@ -538,21 +553,29 @@ def apply_llm_classification(side: SideGroup, data: dict[str, Any]) -> list[Role
 
         Each response ``classifications`` entry is matched to a commander
         by casefolded full name, then by casefolded surname when exactly one
-        commander on the side has it. An entry naming nobody on this side is
-        logged and ignored. If any commander on the side is left unmatched
-        the whole answer is rejected for the side: the deterministic result
-        is returned flagged for review and a warning names the unmatched
-        commanders. No default weight is ever assigned to an unmatched
-        commander. The answer is rejected the same way when it fails
+        commander on the side has it. When several commanders share a
+        normalised name, the response entries with that name are paired with
+        them in ``side.commanders`` order (the prompt's listing order); an
+        entry beyond the number of commanders with that name is ignored. An
+        entry naming nobody on this side is logged and ignored. If any
+        commander on the side is left unmatched the whole answer is rejected
+        for the side: the deterministic result is returned flagged for review
+        and a warning names the unmatched commanders. No default weight is
+        ever assigned to an unmatched commander. The answer is rejected the same way when it fails
         :func:`validate_side`. ``reports_to`` is resolved to a ``bc_id`` only
         among this side's own commanders -- a name naming someone on the other
-        side, or nobody at all, resolves to None. A self-reference also
+        side, nobody at all, or several commanders sharing that name (ambiguous)
+        resolves to None. A self-reference also
         resolves to None. A role outside the six the prompt offers (including
         the 'unknown' the prompt asks for on a listed non-person) becomes
         'unknown' and flags the row for review.
     """
     commanders = side.commanders
-    by_key = {normalize_name(c.name): c for c in commanders}
+    by_key: dict[str, list[CommanderRow]] = {}
+    for c in commanders:
+        by_key.setdefault(normalize_name(c.name), []).append(c)
+    # Duplicate-name commanders not yet paired with a response entry.
+    pending_duplicates = {k: list(v) for k, v in by_key.items() if len(v) > 1}
     by_surname: dict[str, list[CommanderRow]] = {}
     for c in commanders:
         surname = normalize_name(c.name).rsplit(" ", 1)[-1]
@@ -569,7 +592,13 @@ def apply_llm_classification(side: SideGroup, data: dict[str, Any]) -> list[Role
     for item in items:
         if not isinstance(item, dict):
             continue
-        commander = _match_commander(str(item.get("name") or ""), by_key, by_surname)
+        item_name = str(item.get("name") or "")
+        item_key = normalize_name(item_name)
+        if item_key in pending_duplicates or len(by_key.get(item_key, [])) > 1:
+            queue = pending_duplicates.get(item_key, [])
+            commander = queue.pop(0) if queue else None
+        else:
+            commander = _match_commander(item_name, by_key, by_surname)
         if commander is None:
             # Not on this side: a hallucinated name, a typo, or (should the
             # prompt ever be misbuilt) a commander from a different side.
@@ -629,6 +658,8 @@ def apply_llm_classification(side: SideGroup, data: dict[str, Any]) -> list[Role
     if unmatched:
         return _reject_llm_answer(side, "unmatched commanders", unmatched=unmatched)
 
+    _flag_divergent_duplicates(by_key, matched)
+
     decisions = [matched[c.bc_id] for c in commanders]
     normalized = _normalize_weights([d.attribution_weight for d in decisions])
     decisions = [
@@ -639,6 +670,29 @@ def apply_llm_classification(side: SideGroup, data: dict[str, Any]) -> list[Role
     if problem is not None:
         return _reject_llm_answer(side, problem)
     return decisions
+
+
+def _flag_divergent_duplicates(
+    by_key: dict[str, list[CommanderRow]], matched: dict[int, RoleDecision]
+) -> None:
+    """Flag for review rows of one shared name whose decisions differ.
+
+    Entries naming duplicated commanders are paired to them in listing order,
+    which is a guess; when the paired entries disagree the pairing decides the
+    outcome, so a human should check it. Edits ``matched`` in place.
+    """
+    for rows in by_key.values():
+        if len(rows) < 2:
+            continue
+        group = [matched[c.bc_id] for c in rows if c.bc_id in matched]
+        distinct = {(d.command_role, d.hierarchy_rank, d.attribution_weight) for d in group}
+        if len(distinct) < 2:
+            continue
+        note = "duplicate names were paired by listing order"
+        for d in group:
+            matched[d.bc_id] = replace(
+                d, needs_review=True, reason="; ".join(b for b in (d.reason, note) if b)
+            )
 
 
 def llm_defender_flag(decisions: Sequence[RoleDecision], data: dict[str, Any]) -> bool | None:

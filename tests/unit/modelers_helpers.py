@@ -7,9 +7,14 @@ from typing import Any
 from pipeline.modelers.records import CommanderInput, SideInput
 
 
-def cmd(general_id: int, weight: float = 1.0, method: str = "rule_single") -> CommanderInput:
+def cmd(
+    general_id: int,
+    weight: float = 1.0,
+    method: str = "rule_single",
+    command_role: str | None = None,
+) -> CommanderInput:
     """One commander."""
-    return CommanderInput(general_id, weight, method)
+    return CommanderInput(general_id, weight, method, command_role)
 
 
 def side(

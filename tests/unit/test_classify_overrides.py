@@ -107,6 +107,30 @@ def test_attribution_applies_and_builds_manual_decisions() -> None:
     assert match.evidence[101].endswith("listed in infobox")
 
 
+def test_manual_co_command_rank_zero_passes() -> None:
+    value = [
+        _item("Q211101", "supreme_commander", 0, 0.5),
+        _item("augustus", "field_commander", 0, 0.5),
+    ]
+
+    match = match_attribution(_attribution(value), [_side()], SLUGS)
+
+    assert isinstance(match, ManualSide)
+    assert [d.hierarchy_rank for d in match.decisions] == [0, 0]
+
+
+def test_manual_unknown_at_rank_zero_beside_another_row_fails() -> None:
+    value = [
+        _item("Q211101", "field_commander", 0, 0.5),
+        _item("augustus", "unknown", 0, 0.5),
+    ]
+
+    reason = match_attribution(_attribution(value), [_side()], SLUGS)
+
+    assert isinstance(reason, str)
+    assert "share hierarchy rank 0" in reason
+
+
 def test_evidence_prefix_is_replaced_not_stacked() -> None:
     first = match_attribution(_attribution(GOOD_VALUE), [_side()], SLUGS)
     assert isinstance(first, ManualSide)

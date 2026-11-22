@@ -780,3 +780,53 @@ are still all `unknown` after 1-3; Granicus and Austerlitz are fixed by 1-3.
 - Footgun: `tests/unit/test_resolve.py` run alone fails collection on a
   circular import (names / extractors.links); same on main, the full suite is
   fine.
+
+### 18.6 F2 code, overrides, n_imputations, refit 10 start (2026-11-21)
+
+- **F2 points 1-3 (Sonnet, wip/f2-split f0a061f + 38c6c42, merged 1d6f766).**
+  `apply_llm_classification` pairs entries for duplicated names with the
+  commanders in listing order (Granicus); an extra duplicate entry is
+  dropped, a missing one still rejects; `reports_to` naming a duplicated
+  name resolves to None; paired duplicates that differ in role, rank or
+  weight are flagged `needs_review`. `validate_side` accepts several rank-0
+  rows when every one is field, theatre or supreme commander, or `unknown`
+  with method `llm` or `default_split`; other roles and manual `unknown`
+  still reject. Unit 2989 pass.
+- **BMR: GO with changes.** HIGH (fixed in 38c6c42): the model's R1
+  (`design.py`) made a side unattributed only when every row was
+  `default_split`, so all-`unknown` LLM answers (the prompt's own "no
+  information" answer) would have become named 1/n credit. New predicate
+  `_is_unattributed`: two or more distinct credited generals and every
+  positive-weight row `default_split` or `llm` + `unknown`; used by
+  `_classify_side` and `_count_inputs` (so `sides_default_split_all` and the
+  `max_default_split_share` gate count these sides too). Net effect: the
+  ~110 all-unknown sides stay unattributed as before; the sides that change
+  are Granicus, Austerlitz Russia and the few mixed command-role answers.
+  Zero-weight rows are now ignored by R1. LOW items done (override-path
+  tests); coverage.py `_FAME` left as is (counts general-battle rows, not
+  sides, so several rank-0 generals are correct).
+- **Overrides ov-0738..0740** (`commander_link none`, checked against the
+  local articles): Thomas S. Clark at Ponchatoula (Col., 6th Michigan, not
+  Clarkson Q7793719); Yi Gwang-ak at Jinju 1592 (article links ko:이광악,
+  not Yi Gwang Q8053449); John son of Nicetas at Dara (not John the
+  Sanguinary Q704662, active in Italy from 537). All three are above the
+  guard band, so the overrides match linked mentions. Reviewed by
+  claude-opus at the user's request.
+- **n_imputations 40** (agents/impute.yaml and the ImputeParams default).
+  The model.yaml FMI gate says to raise it to 40 when it fires (refit 9:
+  0.49); m >= 100 x FMI gives about 49. BMR: no objection; raising m does
+  not lower FMI, so the fmi_top_generals warning will likely fire again.
+  **Decision: m = 40 satisfies that gate; do not raise m again for it.**
+  Cost: the model fits once per round (refit 9: impute 43 min, model 1 h
+  55 min, evaluate 5 h 23 min at m = 20), so expect roughly double.
+- Backup `data/backups/general_war_corpus3_20261121_pre_refit10.dump`.
+  Resolve started (log `data/corpus3/logs/corpus3_refit10a_20261121.log`).
+- Footgun: the Agent tool's `isolation: worktree` refused (path-case check
+  on `c:` vs `C:`); create the worktree by hand with `git worktree add`.
+- **Refit 10 progress (2026-11-22).** Reconcile 3 h 32 min, pass. Classify
+  pass: default_split 3 sides (refit 9: 120), only 3 LLM answers rejected
+  ("no rank 0"). Impute 43 min at m = 40. Model pooled run 145, 3 h 53 min:
+  fmi_top_generals passes; circularity beta_force gap 0.080 over the 0.071
+  limit (refit 9: 0.060 / 0.066), the item for BMR. Evaluate killed by
+  shutdown; re-run `evaluate,report`. Backups `..._post_reconcile10.dump`,
+  `..._post_model10.dump`.

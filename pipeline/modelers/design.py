@@ -23,10 +23,11 @@ Rules, in the order they are applied to each battle:
    class is a conflict (``battles_outcome_conflict``); neither present is
    ``battles_no_outcome``.
 4. Side classification: no commander with positive weight is ``unknown``;
-   two or more commanders all ``default_split`` is ``unattributed`` (R1);
+   two or more distinct credited commanders whose positive-weight rows are
+   all ``default_split`` or an LLM ``unknown`` role (R1) is ``unattributed``;
    anything else is ``named`` with weights renormalised to sum to one (the
    largest pre-renormalisation deviation is recorded, R12). A side mixing
-   ``default_split`` with other methods stays named: some credit was
+   those with a command role or another method stays named: some credit was
    assigned on evidence, and dropping the default-split members would
    silently move their weight to the others.
    A side whose only credited commander is a ``superior_partial`` one (a
@@ -140,6 +141,8 @@ _PAIR_FILLED: Final[str] = "filled"
 _PAIR_NONE: Final[str] = "none"
 RULE_SINGLE: Final[str] = "rule_single"
 MANUAL_METHOD: Final[str] = "manual"
+LLM_METHOD: Final[str] = "llm"
+UNKNOWN_ROLE: Final[str] = "unknown"
 
 
 def _level_class(level: int) -> int:
@@ -256,12 +259,35 @@ def _superior_only(side: SideInput, params: DesignParams) -> int | None:
     return None
 
 
+def _is_equal_split_row(cmd: CommanderInput) -> bool:
+    """Whether a row carries no evidence about who led.
+
+    A ``default_split`` row, or an LLM answer of role ``unknown`` (the LLM's
+    "no information" answer, the same as an equal default split).
+    """
+    if cmd.attribution_method == DEFAULT_SPLIT:
+        return True
+    return cmd.attribution_method == LLM_METHOD and cmd.command_role == UNKNOWN_ROLE
+
+
+def _is_unattributed(side: SideInput) -> bool:
+    """R1: two or more distinct credited generals and every credited row an equal split."""
+    credited = [
+        c
+        for c in side.commanders
+        if math.isfinite(c.attribution_weight) and c.attribution_weight > 0.0
+    ]
+    if len({c.general_id for c in credited}) < 2:
+        return False
+    return all(_is_equal_split_row(c) for c in credited)
+
+
 def _classify_side(side: SideInput, params: DesignParams) -> _ResolvedSide:
     """Decide how a side enters the model.
 
     A superior-only side takes ``params.superior_weight`` (the rest is the
     ``mu_subordinate`` latent), a side with no positive weight is unknown, a
-    co-equal ``default_split`` side is unattributed, and any other side is
+    co-equal no-information side (R1) is unattributed, and any other side is
     named with its weights renormalised to sum to one.
     """
     superior = _superior_only(side, params)
@@ -284,7 +310,7 @@ def _classify_side(side: SideInput, params: DesignParams) -> _ResolvedSide:
     total = sum(merged.values())
     if not merged or total <= 0.0:
         return _ResolvedSide(KIND_UNKNOWN, (), 0.0, unknown_share=1.0)
-    if len(merged) >= 2 and all(c.attribution_method == DEFAULT_SPLIT for c in side.commanders):
+    if _is_unattributed(side):
         return _ResolvedSide(KIND_UNATTRIBUTED, (), 0.0, unattributed_share=1.0)
     commanders = tuple((gid, w / total) for gid, w in sorted(merged.items()))
     return _ResolvedSide(
@@ -307,7 +333,7 @@ def _count_inputs(sides: Sequence[SideInput], counts: ModelCounts) -> None:
         distinct = {c.general_id for c in side.commanders}
         if len(distinct) >= 2:
             counts.sides_multi_commander_all += 1
-            if all(c.attribution_method == DEFAULT_SPLIT for c in side.commanders):
+            if _is_unattributed(side):
                 counts.sides_default_split_all += 1
 
 
