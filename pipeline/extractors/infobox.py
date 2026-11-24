@@ -380,6 +380,49 @@ def _is_heading(item: str) -> bool:
     return item.rstrip().endswith(":")
 
 
+_MONTH: Final = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?"
+    r"|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?"
+)
+_DAY: Final = r"\d{1,2}(?:st|nd|rd|th)?"
+_DAY_SPAN: Final = rf"{_DAY}(?:\s*[-–]\s*{_DAY})?"
+_DATE: Final = rf"(?:{_DAY_SPAN}\s+{_MONTH}|{_MONTH}\s+{_DAY_SPAN})"
+# A date only counts as a prefix at the very start and only with its colon (or
+# the "On <date>," form), so a name that merely contains a month is untouched.
+_DATE_PREFIX_RE: Final = re.compile(rf"^(?:{_DATE}\s*:|On\s+{_DATE}\s*,)\s*", re.IGNORECASE)
+_TRAILING_DATE_RE: Final = re.compile(
+    rf"\s+(?:on|from)\s+(?:the\s+)?(?:{_DATE}|{_DAY}|\d{{4}})\s*$", re.IGNORECASE
+)
+_JOINING_RE: Final = re.compile(
+    r",?\s+(?:joined by|and|with|then|later|succeeded by|replaced by)\s+", re.IGNORECASE
+)
+
+
+def _split_compound(item: str, links: Sequence[CommanderLink]) -> list[tuple[str, tuple[str, ...]]]:
+    """Turn one commander item into (name, link titles) pairs, one per person.
+
+    An unsplit dated stub such as "X on the 10th, joined by Y and Z on the
+    11th" would become one mention named for X alone, and classify would then
+    credit X with the whole side under ``rule_single``. So an item that holds
+    two or more links to distinct titles and a joining phrase becomes one
+    mention per link, each named by its link's display text. Items with zero
+    or one link only lose a leading date prefix, so ordinary names never change.
+
+    Args:
+        item: One item from :func:`split_list_items`.
+        links: The field's wikilinks.
+
+    Returns:
+        At least one pair; the name is empty when nothing is left of the item.
+    """
+    item = _DATE_PREFIX_RE.sub("", item).strip()
+    titles = titles_in_item(links, item)
+    if len(titles) < 2 or _JOINING_RE.search(item) is None:
+        return [(item, titles)]
+    display = {title: text for title, text in links}
+    return [(_TRAILING_DATE_RE.sub("", display[title]).strip(), (title,)) for title in titles]
+
+
 def _commander_mentions(
     value: str,
     side_label: str,
@@ -412,22 +455,23 @@ def _commander_mentions(
             r"\((KIA|WIA|POW|MIA|DOW|executed|surrendered)\)", item, re.IGNORECASE
         )
         note = note_match.group(1) if note_match else ""
-        name = re.sub(r"\((?:KIA|WIA|POW|MIA|DOW|executed|surrendered)\)", "", item, flags=re.I)
-        name = name.strip(" \t†*-–—,")
-        if not name or name.lower() in ("unknown", "various", "none"):
-            continue
-        mentions.append(
-            CommanderMention(
-                side_label=side_label,
-                name=name,
-                provenance=provenance,
-                apparent_role="unclear",
-                role_evidence=value[:500],
-                note=note.upper() if note else "",
-                infobox_order=first_order + len(mentions),
-                link_titles=titles_in_item(links, item),
+        for stub, titles in _split_compound(item, links):
+            name = re.sub(r"\((?:KIA|WIA|POW|MIA|DOW|executed|surrendered)\)", "", stub, flags=re.I)
+            name = name.strip(" 	†*-–—,")
+            if not name or name.lower() in ("unknown", "various", "none"):
+                continue
+            mentions.append(
+                CommanderMention(
+                    side_label=side_label,
+                    name=name,
+                    provenance=provenance,
+                    apparent_role="unclear",
+                    role_evidence=value[:500],
+                    note=note.upper() if note else "",
+                    infobox_order=first_order + len(mentions),
+                    link_titles=titles,
+                )
             )
-        )
 
     return mentions
 

@@ -65,6 +65,10 @@ CSV_COLUMNS: Final[tuple[str, ...]] = (
     "primary_war_n",
     "component_rank",
     "component_n",
+    "thin_record",
+    "model_dependent_rank",
+    "pooled_rank",
+    "joint_rank",
 )
 
 LABELS: Final[dict[str, str]] = {
@@ -79,6 +83,15 @@ LABELS: Final[dict[str, str]] = {
         "95% credible interval on total WAR; war_interval_method says whether it is the stored "
         "posterior interval or, for older runs, a normal approximation (total WAR plus or "
         "minus z times war_sd)"
+    ),
+    "thin_record": (
+        "True for a general in the leading top-N headline rows with fewer credited battles than "
+        "the thin-record threshold; their rank rests on little evidence"
+    ),
+    "model_dependent_rank": (
+        "True when the pooled-fit rank and the joint latent-troops comparator rank differ by "
+        "more than the rank-gap threshold, for the top flag_top_n generals only (false below "
+        "that); empty when the run left no comparator ranks"
     ),
     "p_above_next_rank": (
         "Share of posterior draws in which WAR exceeds that of the next-ranked general"
@@ -133,6 +146,10 @@ def _scalars(g: RankedGeneral, view: ReportView) -> dict[str, Any]:
         "primary_war_n": None if primary is None else primary.n_ranked,
         "component_rank": None if comp is None else comp[0],
         "component_n": None if comp is None else comp[1],
+        "thin_record": g.thin_record if g.is_headline else None,
+        "model_dependent_rank": g.model_dependent_rank,
+        "pooled_rank": None if g.joint_ranks is None else g.joint_ranks.pooled_rank,
+        "joint_rank": None if g.joint_ranks is None else g.joint_ranks.joint_rank,
     }
 
 
@@ -298,6 +315,9 @@ def build_payload(
         "provisional_reasons": list(view.reasons),
         "ci_level": view.params.ci_level,
         "min_battles": view.params.min_battles,
+        "thin_record_battles": view.params.thin_record_battles,
+        "flag_top_n": view.params.flag_top_n,
+        "rank_gap_places": view.params.rank_gap_places,
         "top_n": view.params.top_n,
         "z": view.z,
         "overlap_threshold": view.params.overlap_threshold,

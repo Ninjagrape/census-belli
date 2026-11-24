@@ -363,6 +363,9 @@ class ClassifyCounts:
         self.llm_classified = 0
         self.llm_calls = 0
         self.needs_review = 0
+        self.unknown_sides_retried = 0
+        self.unknown_retry_accepted = 0
+        self.unknown_retry_rejected = 0
         self.sole_commander_directed = 0
         self.sole_commander_unclear = 0
         self.sole_commander_superior = 0
@@ -401,6 +404,9 @@ class ClassifyCounts:
             "llm_classified": self.llm_classified,
             "llm_calls": self.llm_calls,
             "needs_review": self.needs_review,
+            "unknown_sides_retried": self.unknown_sides_retried,
+            "unknown_retry_accepted": self.unknown_retry_accepted,
+            "unknown_retry_rejected": self.unknown_retry_rejected,
             "sole_commander_directed": self.sole_commander_directed,
             "sole_commander_unclear": self.sole_commander_unclear,
             "sole_commander_superior": self.sole_commander_superior,

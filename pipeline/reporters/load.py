@@ -21,6 +21,7 @@ from pipeline.reporters.records import (
     BattleDetail,
     EvaluationInfo,
     GeneralEstimate,
+    JointRanks,
     ModelGate,
     PooledDraws,
     PooledPairDraws,
@@ -39,6 +40,7 @@ __all__ = [
     "load_pooled_draws",
     "load_pooled_pair_draws",
     "load_rank_by",
+    "load_joint_ranks",
     "load_rubin",
     "parse_evaluation",
     "select_run",
@@ -378,6 +380,38 @@ def load_rubin(diagnostics_root: Path, run_id: int) -> dict[int, RubinInfo]:
             first_year=_num(r.get("first_year")),
             last_year=_num(r.get("last_year")),
         )
+    return out
+
+
+def load_joint_ranks(diagnostics_root: Path, run_id: int) -> dict[int, JointRanks] | None:
+    """Per-general ranks of ``joint_comparator_ranks.csv``.
+
+    Args:
+        diagnostics_root: Root of the model stage's ``run{N}`` directories.
+        run_id: The model run.
+
+    Returns:
+        ``general_id -> ranks``, or None when the file is missing (a run from
+        before it was written, or one whose joint fit did not converge) or
+        unreadable, so callers can tell "unavailable" from "no general differs".
+    """
+    path = diagnostics_root / f"run{run_id}" / "joint_comparator_ranks.csv"
+    try:
+        with path.open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+    except (OSError, csv.Error, UnicodeDecodeError):
+        logger.warning("report_joint_ranks_missing", path=str(path))
+        return None
+    out: dict[int, JointRanks] = {}
+    for r in rows:
+        general_id = _int(r.get("general_id"))
+        pooled, joint = _int(r.get("pooled_rank")), _int(r.get("joint_rank"))
+        if general_id is None or pooled is None or joint is None:
+            continue
+        out[general_id] = JointRanks(pooled_rank=pooled, joint_rank=joint)
+    if not out:
+        logger.warning("report_joint_ranks_empty", path=str(path))
+        return None
     return out
 
 

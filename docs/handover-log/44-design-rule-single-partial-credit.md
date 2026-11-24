@@ -830,3 +830,106 @@ are still all `unknown` after 1-3; Granicus and Austerlitz are fixed by 1-3.
   limit (refit 9: 0.060 / 0.066), the item for BMR. Evaluate killed by
   shutdown; re-run `evaluate,report`. Backups `..._post_reconcile10.dump`,
   `..._post_model10.dump`.
+
+### 18.7 Refit 10 results and reviews (2026-11-23)
+
+- Evaluate, report re-run (log `corpus3_refit10e_20261123.log`), rc 0.
+  Evaluate 5/5 in 4 h 16 min: held-out 0.687, calibration 0.202, cv 5/5,
+  stability min top-20 overlap 15 (observed_only, run 100: 14), named
+  checks 2/2. Report 11/11, 511 headline, 2,932 credited sides.
+- **BMR: PASS WITH NOTES, run 145 fit to publish.** Circularity
+  (`pipeline/modelers/checks.py:91-178`, limit `0.5 * joint_sd`): joint
+  beta 0.773 -> 0.775, pooled 0.712 -> 0.695; between-round sd 0.096, so
+  MCSE 0.015 at m = 40 and the drop is noise, not F2. Direction is
+  attenuation, not outcome leak. Recommended: limit
+  `factor * sqrt(joint_sd^2 + B/m)`. `top_rank_shift_max` 9 -> 64 is Sayf
+  al-Dawla entering the top 50 (pooled 49, joint 113; rests on imputed
+  force ratios). PPC category and calibration offsets are the known
+  side-A listing artefact (todo 08 plan D). R1 held: sides_unattributed
+  73 -> 68, max_weight_deviation 0.
+- **Historiography: publishable with fixes.** About 60 of 323
+  multi-rank-0 sides sampled, splits defensible (Granicus, Austerlitz,
+  Metaurus, Shiloh, Kulm, Leyte Gulf). Issues by impact: (1) xWAR
+  credits defeats (Burnside +0.30 Fredericksburg, skill 1.09 > Grant
+  0.86; Kilpatrick from Aiken, Lovejoy's Station); the xWAR choice is
+  decided (handover-log 23), the gap is that report.md says it in one
+  line only. (2) Small samples in the top 50 (Kray 3, Marcellus 5,
+  Pellew 5). (3) Ledlie "James pp" is the literal Wikidata label of
+  Q6135209; `pipeline/resolvers/wikilinks.py` ~492 uses the label.
+  (4) Unsplit stubs: Znaim French side credited 1.0 to "Auguste de
+  Marmont on the 10th, joined by Napoleon I and André Masséna on the
+  11th" (general 2473); "April 6: Theodore Read". (5) Breda: allied side
+  reconciled bound_only 1,795 yet missing_data_log marks troop_total
+  missing. Qadisiyyah benign (placeholders 0.04). Lost information, no
+  wrong credit: all-unknown sides at Chaeronea, Sacheon, Fahl, Warburg.
+  Split doubts: Philippi (Antony 0.6 / Octavian 0.4), Venta del Pozo,
+  Nordwind (Himmler 0.35); Kursk typed field.
+
+### 18.8 Refit 11 prep (2026-11-23/24)
+
+User picked items 1-5, 6a, 6b of the refit 11 list (6 rest deferred:
+Philippi / Venta del Pozo / Nordwind splits, Kursk typed field, PPC by
+favourite side). Built in hand-made worktrees `w-xwar-note`, `w-circ-limit`,
+`w-ledlie`, `w-stub-split`, `w-breda-miss`, `w-top50-flags`,
+`w-unknown-retry` (branches `wip/*`, nothing committed there; the Agent
+tool's `isolation: "worktree"` refuses on this machine, drive-letter case
+c:\ vs C:/), patches applied to main's working tree.
+
+1. **xWAR disclosure** (`reporters/disclosures.py` STATIC_DISCLOSURES): own
+   sentence after "WAR is shared side performance": expected WAR uses the
+   general's whole-record skill, so an above-replacement general gains WAR
+   from lost battles; realised_war sensitivity credits the result.
+2. **Circularity limit** `0.5 * sqrt(joint_sd^2 + B/m)`, B = Rubin
+   between-round variance of per-round beta_force means
+   (`PooledFit.beta_force_between`, `n_rounds`). On refit 10 numbers the
+   limit moves only 0.071 -> 0.0714, so the warning stays (user chose to
+   implement as written). **BMR on review: the 18.7 "threshold artefact"
+   verdict does not hold for the gap.** 0.080 is about 0.56 joint sd and 5
+   MCSE: systematic attenuation (benign direction, not leak). Keep the
+   warning; do not loosen the scale.
+3. **Ledlie**: first attempt (fuzzy label vs title surname match) renamed 6
+   of 2,639 corpus3 wikilink decisions, 5 wrongly (Charles III of Spain,
+   Prince Heinrich of Prussia, Yun Doo-su, Matthias of Esztergom, Dov
+   Joseph): rejected. Shipped `is_junk_label` in `resolvers/wikilinks.py`:
+   a 1-2 letter lowercase token that is not a name particle -> use the
+   article title. Hits only "James pp" on corpus3.
+4. **Compound stubs** (`extractors/infobox.py` `_split_compound`): strip a
+   leading date prefix ("April 6:"); split an item with >= 2 distinct link
+   titles and a joining phrase into one mention per link. Real parser over
+   all 1,651 corpus3 wikitexts: 3 sides change (Znaim French -> Marmont,
+   Napoleon I, Masséna; High Bridge both sides lose date prefixes).
+   `split_list_items` untouched (LLM cache). BMR L2: a "with [[unit]]" item
+   would split off a non-person; after re-extract count new split mentions
+   that resolve to a non-human Q-id, and confirm stub general 2473 loses
+   its credit.
+5. **Breda**: not a stale row. Impute writes a `troop_total` row
+   (was_imputed, neutral log-ratio scale, not a troop count) for every
+   bound-only side (93 on corpus3, 89 lower bounds) because impute treats
+   them as missing and ignores the bound (handover-log 41: no likelihood in
+   the export). Report sentence corrected to say so. **Refit 12 candidate
+   (BMR: yes):** first measure the share of imputed draws below each floor;
+   if material, a one-sided censored term in the impute model. Side issue
+   untraced: duplicate imputed troop_total rows (108 rows on 93 bound-only
+   sides; 3,989 over 1,256 sides overall; imputation_round NULL).
+6a. **Report flags**: `thin_record` (top 50, < 6 battles) and
+   `model_dependent_rank` (|pooled - joint| > 50, limited to the top 50 after
+   BMR M3). Model stage now writes
+   `model_diagnostics/run<N>/joint_comparator_ranks.csv`; run 145 lacks it,
+   so the rank flag first shows on refit 11.
+6b. **All-unknown retry** (`stages/classify.py` `_retry_unknown_sides`):
+   sides whose accepted LLM answer is all-unknown get the same request plus
+   `command_role_retry_nudge`; the main prompt and its hashes are unchanged.
+   Accepted only if valid, not all-unknown and (BMR M2) every person row
+   at confidence >= `sole_commander_min_confidence` (0.6). Reasoning gets a
+   "retry: " prefix in memory only: battle_commanders has no reasoning
+   column, so the record of which sides changed is the classify log line
+   `classify_retry_accepted` (battle_id, side_id) plus the stage counts
+   `unknown_sides_retried / unknown_retry_accepted / unknown_retry_rejected`.
+   A report sentence on retries would need a column + migration; not done
+   (lead call). BMR M1: nudge carries the sole-commander
+   outcome-blind clause. **After refit 11 classify:** 2x2 of accepted
+   retries, side won/lost vs max weight above/below the equal split.
+
+BMR on the set: GO with changes; M1-M3 applied. L3 (expected-WAR sentence
+omits the density weight) left: the "Total WAR is density-weighted"
+disclosure already says it.

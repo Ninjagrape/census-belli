@@ -1,8 +1,9 @@
 """Files the model stage leaves beside the database rows.
 
 Layout: ``{root}/run{pooled_run_id}/`` with ``rounds_summary.json``,
-``rubin_per_general.csv``, ``components.json``, ``gate_report.json`` and
-``pooled_draws.npz``. The run directory is keyed on the pooled run so a rerun
+``rubin_per_general.csv``, ``components.json``, ``gate_report.json``,
+``pooled_draws.npz`` and, when the joint comparator converged,
+``joint_comparator_ranks.csv``. The run directory is keyed on the pooled run so a rerun
 never overwrites an earlier ranking's evidence.
 """
 
@@ -17,8 +18,12 @@ from typing import Any, Final
 
 import numpy as np
 
+from pipeline.modelers.pool import rank_descending
+
 __all__ = [
     "GATE_REPORT_NAME",
+    "JOINT_RANKS_NAME",
+    "joint_rank_columns",
     "run_directory",
     "to_jsonable",
     "write_columns_csv",
@@ -28,6 +33,7 @@ __all__ = [
 ]
 
 GATE_REPORT_NAME: Final[str] = "gate_report.json"
+JOINT_RANKS_NAME: Final[str] = "joint_comparator_ranks.csv"
 RUN_DIR_PREFIX: Final[str] = "run"
 
 
@@ -42,6 +48,30 @@ def run_directory(root: Path, run_id: int) -> Path:
         ``{root}/run{run_id}`` (not created).
     """
     return root / f"{RUN_DIR_PREFIX}{run_id}"
+
+
+def joint_rank_columns(
+    general_ids: np.ndarray, score_main: np.ndarray, score_joint: np.ndarray
+) -> dict[str, Any]:
+    """Per-general ranks under the pooled fit and the joint latent comparator.
+
+    Persisted so the report can flag generals whose rank depends on the troop
+    model. Uses the same score and tie rule as ``circularity_check`` (rank 1 is
+    the largest score, ties by smaller general id), so the two always agree.
+
+    Args:
+        general_ids: Raw ids, aligned with both scores.
+        score_main: Ranking score of the pooled fit (higher is better).
+        score_joint: Ranking score of the joint fit.
+
+    Returns:
+        Columns ``general_id``, ``pooled_rank`` and ``joint_rank``.
+    """
+    return {
+        "general_id": [int(g) for g in general_ids],
+        "pooled_rank": rank_descending(general_ids, score_main),
+        "joint_rank": rank_descending(general_ids, score_joint),
+    }
 
 
 def to_jsonable(value: Any) -> Any:

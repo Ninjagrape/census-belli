@@ -77,6 +77,7 @@ def _build(conn: Connection, params: ReportParams, run_id: int) -> ReportView:
         pooled_draws=load.load_pooled_draws(diagnostics_root, run_id, rank_by),
         coverage=load_coverage(conn, run_id, min_battles=params.min_battles),
         pair_draws=load.load_pooled_pair_draws(diagnostics_root, run_id),
+        joint_ranks=load.load_joint_ranks(diagnostics_root, run_id),
     )
 
 

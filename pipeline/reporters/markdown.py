@@ -116,13 +116,27 @@ def _overlap_cell(value: bool | None) -> str:
     return NA if value is None else ("yes" if value else "no")
 
 
+def _flags_cell(g: RankedGeneral) -> str:
+    """The thin-record and model-dependent-rank flags, or none when nothing is raised."""
+    flags: list[str] = []
+    if g.thin_record:
+        flags.append(f"thin record ({g.estimate.n_battles} battles)")
+    if g.model_dependent_rank and g.joint_ranks is not None:
+        flags.append(
+            f"model-dependent rank (pooled {g.joint_ranks.pooled_rank}, "
+            f"joint {g.joint_ranks.joint_rank})"
+        )
+    return "; ".join(flags) if flags else "none"
+
+
 def _headline_table(view: ReportView, top: Sequence[RankedGeneral], show_overlap: bool) -> str:
     head = (
         "| Rank | General | Stored rank (all generals) | Credited battles | Effective battles "
         "| Expected WAR | WAR sd | WAR (95% interval) "
-        "| P(above next ranked) | Skill (95% CI) | Rank in primary war | Rank in component |"
+        "| P(above next ranked) | Skill (95% CI) | Rank in primary war | Rank in component "
+        "| Flags |"
     )
-    rule = "|---:|---|---:|---:|---:|---:|---:|---|---:|---|---|---|"
+    rule = "|---:|---|---:|---:|---:|---:|---:|---|---:|---|---|---|---|"
     if show_overlap:
         head, rule = head + " Overlaps next listed general |", rule + "---|"
     lines = [head, rule]
@@ -141,6 +155,7 @@ def _headline_table(view: ReportView, top: Sequence[RankedGeneral], show_overlap
             f"{e.skill_mean:.2f} {_ci(e.skill_ci_lo, e.skill_ci_hi)}",
             _primary_cell(view, e.general_id),
             _component_cell(view, e.general_id),
+            _flags_cell(g),
         ]
         if show_overlap:
             cells.append(_overlap_cell(g.overlaps_next))

@@ -62,6 +62,7 @@ from pipeline.classifiers.records import (
     to_jsonable,
 )
 from pipeline.classifiers.requests import (
+    build_retry_request,
     build_role_request,
     build_sole_commander_request,
     select_excerpt,
@@ -70,6 +71,7 @@ from pipeline.classifiers.roles import (
     COMMAND_ROLE_RESPONSE_SCHEMA,
     apply_llm_classification,
     classify_side_roles,
+    is_all_unknown_llm_answer,
     llm_defender_flag,
     normalize_name,
 )
@@ -114,10 +116,12 @@ __all__ = [
     "apply_sole_commander_answer",
     "besieged_place",
     "build_missingness_request",
+    "build_retry_request",
     "build_role_request",
     "build_sole_commander_request",
     "classify_missingness",
     "classify_side_roles",
+    "is_all_unknown_llm_answer",
     "extract_categories",
     "find_article_path",
     "load_battle_source_slugs",

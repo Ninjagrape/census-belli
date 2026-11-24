@@ -163,6 +163,11 @@ class PooledFit:
     entry_weight: np.ndarray | None = None
     within_war: WithinWar | None = None
     mean_named_skill: float | None = None
+    # Between-round variance B of the per-round beta_force means and the round
+    # count m; the circularity check needs B / m, the Monte Carlo error of
+    # the pooled mean. Zero and 1 for a single fit.
+    beta_force_between: float = 0.0
+    n_rounds: int = 1
 
 
 def thin_draws(draws: PosteriorDraws, keep: int) -> PosteriorDraws:
@@ -433,6 +438,8 @@ def pool_reductions(
         beta_force_mean=float(beta_rubin.mean[0]),
         beta_force_sd=float(beta_rubin.sd[0]),
         beta_force_fmi=float(beta_rubin.fmi[0]),
+        beta_force_between=float(beta_rubin.between[0]),
+        n_rounds=len(reductions),
         score=score,
         rank=rank,
         term_summaries=_term_summaries(reductions),

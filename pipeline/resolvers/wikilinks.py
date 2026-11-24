@@ -30,6 +30,7 @@ ignored, so ``[[Vice admiral]] [[Ernst Schirlitz]]`` still yields one person.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
@@ -337,6 +338,82 @@ class WikilinkIndex:
         logger.info("wikilink_cache_written", path=str(self.cache_path), titles=len(merged))
 
 
+_TITLE_DISAMBIGUATOR: Final = re.compile(r"\s*\([^)]*\)\s*$")
+_NAME_PARTICLES: Final = frozenset(
+    [
+        "de",
+        "da",
+        "di",
+        "do",
+        "du",
+        "of",
+        "al",
+        "el",
+        "la",
+        "le",
+        "lo",
+        "y",
+        "e",
+        "i",
+        "ad",
+        "ar",
+        "as",
+        "at",
+        "an",
+        "az",
+        "ap",
+        "ab",
+        "af",
+        "av",
+        "zu",
+        "im",
+        "in",
+        "ul",
+        "ud",
+        "us",
+        "bin",
+        "ibn",
+        "van",
+        "von",
+        "der",
+        "den",
+        "del",
+        "dos",
+        "das",
+        "ter",
+        "ten",
+        "mac",
+        "und",
+        "et",
+    ]
+)
+
+
+def _strip_title_disambiguator(title: str) -> str:
+    """Drop a trailing parenthetical such as ``(general)`` from an article title."""
+    return _TITLE_DISAMBIGUATOR.sub("", title).strip()
+
+
+def is_junk_label(label: str) -> bool:
+    """Whether a Wikidata label carries a stray 1-2 letter lowercase token.
+
+    Q6135209's English label is literally "James pp". The rule is narrow on
+    purpose: a wrong rename is worse than a kept odd label, so only a short
+    all-lowercase ASCII token that is not a name particle (de, of, al, ibn)
+    counts as junk.
+
+    Args:
+        label: The Wikidata English label.
+
+    Returns:
+        True when the label contains such a token.
+    """
+    return any(
+        len(t) <= 2 and t.isascii() and t.isalpha() and t.islower() and t not in _NAME_PARTICLES
+        for t in label.split()
+    )
+
+
 def _group_for(qid: str, mentions: list[Mention]) -> MentionGroup:
     """Build the group a Q-id's wikilinked mentions are resolved as."""
     forms, keys = _name_forms(mentions)
@@ -485,6 +562,18 @@ class WikilinkLinker:
                 # The label service had no English label; the linked article's
                 # own title names the person, and a Q-id must never be a name.
                 person = replace(person, label=titles_for[qid])
+            elif is_junk_label(person.label):
+                # Some labels are junk ("James pp"); the title the infobox
+                # linked is the better name. The Q-id stays as resolved.
+                replacement = _strip_title_disambiguator(titles_for[qid])
+                logger.info(
+                    "resolve_wikilink_label_replaced",
+                    qid=qid,
+                    label=person.label,
+                    title=titles_for[qid],
+                )
+                counts["label_replaced"] += 1
+                person = replace(person, label=replacement)
             group = _group_for(qid, taken[qid])
             new_groups.append(group)
             decisions[group.key] = Decision(
@@ -512,6 +601,7 @@ class WikilinkLinker:
                 "resolve_wikilinks",
                 mentions_with_links=counts["mentions_with_links"],
                 linked=counts["linked"],
+                label_replaced=counts["label_replaced"],
                 ignored_unresolved_title=counts["ignored_unresolved_title"],
                 unanswered_title=counts["unanswered_title"],
                 ignored_name_mismatch=counts["ignored_name_mismatch"],

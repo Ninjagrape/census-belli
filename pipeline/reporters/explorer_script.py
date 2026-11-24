@@ -117,7 +117,9 @@ EXPLORER_JS: Final[str] = r"""
     document.getElementById("detail-summary").textContent = lead +
       g.n_battles + " credited battles (effective battles " + fmt(g.effective_battles, 1) +
       ", weight-summed), expected total WAR " + fmt(g.total_war, 2) +
-      " (sd " + fmt(g.war_sd, 2) + "), skill " + ci(g) + ".";
+      " (sd " + fmt(g.war_sd, 2) + "), skill " + ci(g) + "." +
+      (g.thin_record === true ? " Thin record: fewer than " + data.thin_record_battles + " credited battles." : "") +
+      (g.model_dependent_rank === true ? " Model-dependent rank: pooled " + g.pooled_rank + ", joint comparator " + g.joint_rank + "." : "");
     var body = document.querySelector("#battle-table tbody");
     body.textContent = "";
     g.battles.forEach(function (b) {

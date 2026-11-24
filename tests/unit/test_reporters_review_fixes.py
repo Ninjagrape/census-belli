@@ -191,11 +191,14 @@ def test_bound_only_sides_get_their_own_clause_only_when_present() -> None:
     plain = CoverageStats(troop_eras=(TroopEra("ancient", 2, 1, 1),))
     bound = CoverageStats(troop_eras=(TroopEra("ancient", 2, 1, 1, bound_only=1),))
 
-    assert "rest only on an upper or lower bound" not in _joined(plain)
+    assert "only an upper or lower bound" not in _joined(plain)
     assert "(single report or imputed)" in _joined(plain)
     shown = _joined(bound)
     assert "Of 5 sides" in shown
-    assert "1 side rests only on an upper or lower bound ('up to' or 'at least')" in shown
+    assert (
+        "1 side has only an upper or lower bound ('up to' or 'at least'); the model treats it "
+        "as missing and imputes it like a side with no report, without using the bound."
+    ) in shown
     assert "(single report, bound only or imputed)" in shown
     assert build_panels(bound, ())["troop_provenance"]["eras"][0]["bound"] == 1
 
@@ -205,7 +208,8 @@ def test_troop_clauses_agree_with_a_count_of_one() -> None:
     stats = CoverageStats(troop_eras=(era,))
 
     shown = _joined(stats)
-    assert "1 side rests only on an upper or lower bound" in shown
+    assert "1 side has only an upper or lower bound" in shown
+    assert "the model treats it as missing" in shown
     assert "1 side carries a total from another reconcile method and is counted" in shown
     assert "1 has a troop total reconciled from two or more independent sources" in shown
     assert "1 rests on a single report" in shown
@@ -217,7 +221,8 @@ def test_troop_clauses_agree_with_a_count_of_two() -> None:
     stats = CoverageStats(troop_eras=(era,))
 
     shown = _joined(stats)
-    assert "2 sides rest only on an upper or lower bound" in shown
+    assert "2 sides have only an upper or lower bound" in shown
+    assert "the model treats them as missing" in shown
     assert "2 sides carry a total from another reconcile method and are counted" in shown
     assert "2 have a troop total reconciled from two or more independent sources" in shown
     assert "2 rest on a single report" in shown

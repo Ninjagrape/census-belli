@@ -46,6 +46,7 @@ __all__ = [
     "COMMAND_ROLE_RESPONSE_SCHEMA",
     "apply_llm_classification",
     "classify_side_roles",
+    "is_all_unknown_llm_answer",
     "llm_defender_flag",
     "normalize_name",
     "validate_side",
@@ -512,6 +513,29 @@ def _match_commander(
         return None
     candidates = by_surname.get(key.rsplit(" ", 1)[-1], [])
     return candidates[0] if len(candidates) == 1 else None
+
+
+def is_all_unknown_llm_answer(decisions: Sequence[RoleDecision]) -> bool:
+    """Whether an accepted LLM answer gave every person-commander the role 'unknown'.
+
+    Args:
+        decisions: One side's decisions.
+
+    Returns:
+        True when every decision came from the LLM, at least one row is a
+        person, and every person row is 'unknown'. Zero-weight 'unknown' rows
+        the model flagged ``not_a_person`` are not people and are ignored, so a
+        side holding only such rows is not a retry candidate. A rejected answer
+        (method 'default_split') never qualifies: it is already the fallback.
+    """
+    if not decisions or any(d.attribution_method != "llm" for d in decisions):
+        return False
+    people = [
+        d
+        for d in decisions
+        if not (d.attribution_weight <= 0.0 and "not_a_person" in d.reason.lower())
+    ]
+    return bool(people) and all(d.command_role == "unknown" for d in people)
 
 
 def _reject_llm_answer(side: SideGroup, reason: str, **log_fields: Any) -> list[RoleDecision]:

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, Final
 
 from pipeline.classifiers.records import CommanderRow, SideGroup
@@ -33,6 +34,7 @@ from pipeline.classifiers.sole_commander import SOLE_COMMANDER_RESPONSE_SCHEMA
 from pipeline.llm.base import LLMRequest
 
 __all__ = [
+    "build_retry_request",
     "build_role_request",
     "build_sole_commander_request",
     "format_year",
@@ -246,6 +248,34 @@ def build_role_request(side: SideGroup, article_excerpt: str, spec: dict[str, An
         max_tokens=max_tokens,
         temperature=temperature,
         metadata={"battle_id": side.battle_id, "side_id": side.side_id},
+    )
+
+
+def build_retry_request(request: LLMRequest, spec: dict[str, Any]) -> LLMRequest:
+    """Build the second-look request for a side the first answer left all-unknown.
+
+    Args:
+        request: The side's first command-role request, unchanged.
+        spec: The loaded ``agents/classify.yaml``, read for
+            ``command_role_retry_nudge``.
+
+    Returns:
+        The same request with the nudge appended to the end of the user
+        message. System prompt, schema, model settings and the first part of
+        the user message are untouched, so the first request's hash (and its
+        cached answer) is unaffected; ``metadata`` marks the retry and is
+        excluded from the hash.
+
+    Raises:
+        ValueError: If the spec defines no ``command_role_retry_nudge``.
+    """
+    nudge = spec.get("command_role_retry_nudge")
+    if not nudge or not str(nudge).strip():
+        raise ValueError("agents/classify.yaml must define command_role_retry_nudge")
+    return replace(
+        request,
+        user=f"{request.user}\n\n{str(nudge).strip()}",
+        metadata={**request.metadata, "retry": "all_unknown"},
     )
 
 

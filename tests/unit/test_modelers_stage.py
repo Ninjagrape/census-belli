@@ -216,6 +216,8 @@ def test_circularity_gate_says_so_when_the_joint_fit_did_not_run() -> None:
         params=GateParams(ppc_sims=20),
     )
 
+    # Two identical rounds: no between-round spread, m carried for the circularity limit.
+    assert pooled.n_rounds == 2 and pooled.beta_force_between == 0.0
     circ = next(r for r in results if r.name == "circularity_check")
     assert not circ.passed and circ.severity == "warning"
     assert "did not run" in circ.message

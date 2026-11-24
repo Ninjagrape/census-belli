@@ -59,6 +59,7 @@ from pipeline.classifiers import (
     apply_llm_missingness,
     apply_sole_commander_answer,
     build_missingness_request,
+    build_retry_request,
     build_role_request,
     build_sole_commander_request,
     classify_missingness,
@@ -71,6 +72,7 @@ from pipeline.classifiers import (
     infer_campaign,
     infer_siege_defenders,
     infer_terrain,
+    is_all_unknown_llm_answer,
     llm_defender_flag,
     load_battle_source_slugs,
     load_battle_wikipedia_urls,
@@ -539,6 +541,136 @@ def _resolve_pending_roles(
             _record_answer(side, response.data, resolved, defender_flags)
 
     return resolved
+
+
+def _fetch_answer(
+    request: LLMRequest,
+    conn: Any,
+    *,
+    llm_mode: str,
+    provider: str,
+    model: str,
+    service: LazyService,
+    offline: OfflineProvider | None,
+) -> dict[str, Any] | None:
+    """Look one request up in the cache (offline) or send it (api).
+
+    Args:
+        request: The request to answer.
+        conn: An open database connection, for the offline cache lookup.
+        llm_mode: 'offline' or 'api'.
+        provider: ``params.llm_provider``, for the hash.
+        model: ``params.llm_model``, for the hash.
+        service: The deferred LLM client, used only in 'api' mode.
+        offline: Collects a cache miss for the batch file.
+
+    Returns:
+        The parsed answer, or None when it is not available yet (deferred) or
+        the live call failed.
+    """
+    if llm_mode == "offline":
+        cached = find_completed_call(conn, request_hash(request, provider, model))
+        if cached is None and offline is not None:
+            offline.complete(request)
+        return cached
+    response = service.get().complete(
+        system=request.system,
+        user=request.user,
+        json_schema=request.json_schema,
+        schema_name=request.schema_name,
+        metadata=request.metadata,
+        max_tokens=request.max_tokens,
+        temperature=request.temperature,
+    )
+    return response.data if response.ok else None
+
+
+def _retry_unknown_sides(
+    pairs: list[tuple[SideGroup, LLMRequest]],
+    resolved: dict[int, list[RoleDecision]],
+    conn: Any,
+    spec: dict[str, Any],
+    *,
+    llm_mode: str,
+    provider: str,
+    model: str,
+    service: LazyService,
+    counts: ClassifyCounts,
+    offline: OfflineProvider | None,
+    defender_flags: dict[int, bool] | None = None,
+    min_confidence: float = _DEFAULT_SOLE_MIN_CONFIDENCE,
+) -> None:
+    """Ask a second, targeted question for every side the LLM left all-unknown.
+
+    The main prompt cannot change without re-keying the cache, so a side whose
+    accepted first answer marked every person 'unknown' gets the identical
+    request with ``command_role_retry_nudge`` appended. The retry goes through
+    the same cache, offline deferral and live-call path as any other request.
+    The retry replaces the first answer only if it passes the same checks and
+    is no longer all-unknown; otherwise the first answer stands, so a deferred
+    or failed retry never costs a side its decision.
+
+    Args:
+        pairs: The first-round ``(side, request)`` pairs.
+        resolved: Role decisions by ``side_id``; updated in place on acceptance.
+        conn: An open database connection, for the offline cache lookup.
+        spec: The loaded ``agents/classify.yaml``.
+        llm_mode: 'offline' or 'api'.
+        provider: ``params.llm_provider``, for the hash.
+        model: ``params.llm_model``, for the hash.
+        service: The deferred LLM client, used only in 'api' mode.
+        counts: The run's counters.
+        offline: Collects cache misses for the batch file.
+        defender_flags: Updated when an accepted retry states a flag.
+        min_confidence: ``params.sole_commander_min_confidence``; every person
+            row of a retry answer must reach it, so a hesitant retry cannot
+            replace the equal split.
+    """
+    for side, request in pairs:
+        first = resolved.get(side.side_id)
+        if first is None or not is_all_unknown_llm_answer(first):
+            continue
+        counts.unknown_sides_retried += 1
+        counts.llm_calls += 1
+        data = _fetch_answer(
+            build_retry_request(request, spec),
+            conn,
+            llm_mode=llm_mode,
+            provider=provider,
+            model=model,
+            service=service,
+            offline=offline,
+        )
+        if data is None:
+            logger.info("classify_retry_unanswered", battle_id=side.battle_id, side_id=side.side_id)
+            continue
+        decisions = apply_llm_classification(side, data)
+        if any(d.attribution_method != "llm" for d in decisions):
+            reason = "retry answer failed validation"
+        elif is_all_unknown_llm_answer(decisions):
+            reason = "retry answer still all unknown"
+        elif any(
+            d.confidence < min_confidence
+            for d in decisions
+            # Zero-weight not_a_person rows are not people, as in is_all_unknown_llm_answer.
+            if not (d.attribution_weight <= 0.0 and "not_a_person" in d.reason.lower())
+        ):
+            reason = "retry answer below min confidence"
+        else:
+            counts.unknown_retry_accepted += 1
+            # battle_commanders stores no reasoning, so this log is the only
+            # record of which sides a retry changed.
+            logger.info("classify_retry_accepted", battle_id=side.battle_id, side_id=side.side_id)
+            # The store has no retry flag, so the reason carries the marker.
+            resolved[side.side_id] = [replace(d, reason=f"retry: {d.reason}") for d in decisions]
+            flag = llm_defender_flag(decisions, data)
+            if defender_flags is not None and flag is not None:
+                defender_flags[side.side_id] = flag
+            continue
+        counts.unknown_retry_rejected += 1
+        logger.info(
+            "classify_retry_rejected", battle_id=side.battle_id, side_id=side.side_id, reason=reason
+        )
 
 
 def _resolve_sole_commander(
@@ -1154,6 +1286,9 @@ def _run(spec: dict[str, Any], ctx: StageContext, conn: Any) -> StageOutcome | N
 
     offline = OfflineProvider(provider, model) if llm_mode == "offline" else None
     llm_defenders: dict[int, bool] = {}
+    min_confidence = float(
+        params.get("sole_commander_min_confidence", _DEFAULT_SOLE_MIN_CONFIDENCE)
+    )
     resolved = _resolve_pending_roles(
         pairs,
         conn,
@@ -1166,12 +1301,24 @@ def _run(spec: dict[str, Any], ctx: StageContext, conn: Any) -> StageOutcome | N
         offline=offline,
         defender_flags=llm_defenders,
     )
+    if not ctx.dry_run:
+        _retry_unknown_sides(
+            pairs,
+            resolved,
+            conn,
+            spec,
+            llm_mode=llm_mode,
+            provider=provider,
+            model=model,
+            service=service,
+            counts=counts,
+            offline=offline,
+            defender_flags=llm_defenders,
+            min_confidence=min_confidence,
+        )
     decisions_by_side.update(resolved)
 
     superior_weight = float(params.get("superior_weight", _DEFAULT_SUPERIOR_WEIGHT))
-    min_confidence = float(
-        params.get("sole_commander_min_confidence", _DEFAULT_SOLE_MIN_CONFIDENCE)
-    )
     sole_pairs = _build_request_pairs(
         _sole_commander_sides(groups, decisions_by_side),
         battle_urls,

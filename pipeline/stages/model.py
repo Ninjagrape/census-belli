@@ -821,6 +821,11 @@ def _finish(
             directory / "rubin_per_general.csv",
             _per_general_columns(design, pooled, comp, spans, names),
         )
+        if joint is not None and joint.fit is not None:
+            outputs.write_columns_csv(
+                directory / outputs.JOINT_RANKS_NAME,
+                outputs.joint_rank_columns(design.general_ids, pooled.score, joint.fit.score),
+            )
         outputs.write_json(directory / "components.json", _components_payload(design, comp, spans))
         outputs.write_draws_npz(directory / "pooled_draws.npz", _draws_arrays(design, pooled))
     outputs.write_gate_report(

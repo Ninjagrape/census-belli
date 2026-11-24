@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from pipeline.reporters.config import ReportParams
@@ -10,6 +10,7 @@ from pipeline.reporters.records import (
     BattleDetail,
     EvaluationInfo,
     GeneralEstimate,
+    JointRanks,
     ModelGate,
     PooledDraws,
     RubinInfo,
@@ -116,6 +117,7 @@ def view(
     report_params: ReportParams | None = None,
     battles: dict[int, tuple[BattleDetail, ...]] | None = None,
     pooled_draws: PooledDraws | None = None,
+    joint_ranks: Mapping[int, JointRanks] | None = None,
 ) -> ReportView:
     """A view over synthetic estimates."""
     return build_view(
@@ -129,4 +131,5 @@ def view(
         evaluation=evaluation_info,
         evaluation_reason=evaluation_reason,
         pooled_draws=pooled_draws,
+        joint_ranks=joint_ranks,
     )

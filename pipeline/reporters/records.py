@@ -13,6 +13,7 @@ __all__ = [
     "BattleDetail",
     "EvaluationInfo",
     "GeneralEstimate",
+    "JointRanks",
     "ModelGate",
     "PooledDraws",
     "PooledPairDraws",
@@ -121,6 +122,19 @@ class RubinInfo:
     n_uncredited_battles: int | None = None
     first_year: float | None = None
     last_year: float | None = None
+
+
+@dataclass(frozen=True)
+class JointRanks:
+    """A general's rank under the pooled fit and the joint latent-troops comparator."""
+
+    pooled_rank: int
+    joint_rank: int
+
+    @property
+    def gap(self) -> int:
+        """Absolute rank difference between the two fits."""
+        return abs(self.pooled_rank - self.joint_rank)
 
 
 @dataclass(frozen=True)

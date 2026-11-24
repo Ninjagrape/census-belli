@@ -268,3 +268,23 @@ def test_floor_caveat_names_both_battles_and_their_uncounted_forces() -> None:
     assert "Yellow Bayou (1864)" in caveat and "Ruspina (46 BC)" in caveat
     assert "cavalry at Yellow Bayou, infantry at Ruspina" in caveat
     assert "are floors" in caveat
+
+
+def test_expected_war_sentence_follows_shared_side_item() -> None:
+    expected = (
+        "WAR is expected WAR, not a count of results. Each credited battle gives a general the "
+        "model's expected score for their side minus that of a replacement-level commander "
+        "in the same battle, with the same troops, opponent and posture, and the expected "
+        "score uses the general's skill as estimated from their whole record. A general rated "
+        "above replacement therefore gains WAR from every credited battle, including battles "
+        "they lost, and one rated below loses WAR even in victories. The evaluate stage's "
+        "realised_war sensitivity run credits the actual result instead."
+    )
+    i = next(
+        i
+        for i, s in enumerate(STATIC_DISCLOSURES)
+        if s.startswith("WAR is shared side performance")
+    )
+
+    assert STATIC_DISCLOSURES[i + 1] == expected
+    assert not any("and WAR is expected WAR" in s for s in STATIC_DISCLOSURES)

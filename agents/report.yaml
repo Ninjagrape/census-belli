@@ -56,6 +56,10 @@ params:
   ci_level: 0.95              # must match the CI stored on general_skill_estimates; others are refused
   min_battles: 3              # generals below this are excluded from the headline
                               # ranking and listed separately as under-determined
+  # reader-facing flags on headline generals
+  thin_record_battles: 6      # top-flag_top_n generals with fewer credited battles are flagged
+  flag_top_n: 50              # how many leading headline generals the thin-record flag covers
+  rank_gap_places: 50         # pooled vs joint-comparator rank gap above this is flagged
 
   # the headline ranking is fragile where CIs overlap; surface that rather
   # than implying false precision in the ordering

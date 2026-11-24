@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from pipeline.modelers.checks import (
     circularity_check,
@@ -53,6 +54,36 @@ def test_circularity_passes_when_fits_agree() -> None:
 
 def test_circularity_fails_on_slope_gap() -> None:
     assert not _circ(beta_main=0.9).passed  # type: ignore[attr-defined]
+
+
+def test_circularity_zero_between_variance_keeps_the_joint_sd_limit() -> None:
+    result = _circ(beta_main=0.5, beta_joint_mean=0.5 + 0.049)
+    assert result.passed  # type: ignore[attr-defined]
+    assert result.details["beta_force_limit"] == pytest.approx(0.05)  # type: ignore[attr-defined]
+    assert not _circ(beta_main=0.5, beta_joint_mean=0.5 + 0.051).passed  # type: ignore[attr-defined]
+
+
+def test_circularity_between_round_variance_widens_the_slope_limit() -> None:
+    gap = 0.08  # fails on joint_sd 0.1 alone (limit 0.05)
+    assert not _circ(beta_main=0.5, beta_joint_mean=0.5 + gap).passed  # type: ignore[attr-defined]
+    result = _circ(beta_main=0.5, beta_joint_mean=0.5 + gap, beta_between_var=0.04, n_rounds=4)
+    # limit = 0.5 * sqrt(0.01 + 0.01) = 0.0707
+    assert result.details["beta_force_limit"] == pytest.approx(0.5 * np.sqrt(0.02))  # type: ignore[attr-defined]
+    assert result.details["beta_force_between_var"] == 0.04  # type: ignore[attr-defined]
+    assert result.details["n_rounds"] == 4  # type: ignore[attr-defined]
+    assert "B/m 0.0100" in result.message  # type: ignore[attr-defined]
+    # 0.08 > 0.0707, so still failing; a larger B/m rescues it
+    assert not result.passed  # type: ignore[attr-defined]
+    assert _circ(beta_main=0.5, beta_joint_mean=0.5 + gap, beta_between_var=0.16, n_rounds=4).passed  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"n_rounds": 0}, {"beta_between_var": -0.1}],
+)
+def test_circularity_rejects_invalid_round_arguments(overrides: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        _circ(**overrides)
 
 
 def test_circularity_fails_on_uncorrelated_skills() -> None:

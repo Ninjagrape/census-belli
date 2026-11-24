@@ -7,15 +7,16 @@ only filters and orders by them and flags where neighbouring intervals overlap.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from statistics import NormalDist
 
 import numpy as np
 
-from pipeline.reporters.records import GeneralEstimate, PooledDraws, RubinInfo
+from pipeline.reporters.records import GeneralEstimate, JointRanks, PooledDraws, RubinInfo
 
 __all__ = [
     "RankedGeneral",
+    "apply_flags",
     "has_stored_war_interval",
     "overlap_share",
     "split_generals",
@@ -49,6 +50,14 @@ class RankedGeneral:
         headline_rank: Position 1..N among headline generals only, in stored-rank
             order; None for under-determined ones. ``rank`` stays the stored
             position among all credited generals.
+        thin_record: Whether the general is in the leading ``flag_top_n``
+            headline rows with fewer than ``thin_record_battles`` credited
+            battles.
+        joint_ranks: Pooled and joint-comparator ranks, None when the run left
+            no comparator file.
+        model_dependent_rank: Whether the two ranks differ by more than
+            ``rank_gap_places``; None when ``joint_ranks`` is unavailable, never
+            False for "could not compare".
     """
 
     estimate: GeneralEstimate
@@ -61,6 +70,9 @@ class RankedGeneral:
     war_interval_approx: bool = False
     p_above_next: float | None = None
     headline_rank: int | None = None
+    thin_record: bool = False
+    joint_ranks: JointRanks | None = None
+    model_dependent_rank: bool | None = None
 
 
 def z_for_level(ci_level: float) -> float:
@@ -211,6 +223,47 @@ def split_generals(
         for e in thin
     )
     return headline, under
+
+
+def apply_flags(
+    headline: Sequence[RankedGeneral],
+    *,
+    thin_record_battles: int,
+    flag_top_n: int,
+    rank_gap_places: int,
+    joint_ranks: Mapping[int, JointRanks] | None,
+) -> tuple[RankedGeneral, ...]:
+    """Add the thin-record and model-dependent-rank flags to headline rows.
+
+    Args:
+        headline: The headline list from :func:`split_generals`.
+        thin_record_battles: Credited battles below this make a record thin.
+        flag_top_n: Both flags cover headline ranks 1..this.
+        rank_gap_places: A pooled/joint rank gap above this is model-dependent
+            (top ``flag_top_n`` generals only).
+        joint_ranks: Ranks by general id, or None when the run has no
+            comparator file; then no general is flagged model-dependent.
+
+    Returns:
+        New rows; the inputs are not modified.
+    """
+    out: list[RankedGeneral] = []
+    for g in headline:
+        in_top = g.headline_rank is not None and g.headline_rank <= flag_top_n
+        ranks = None if joint_ranks is None else joint_ranks.get(g.estimate.general_id)
+        out.append(
+            replace(
+                g,
+                thin_record=in_top and g.estimate.n_battles < thin_record_battles,
+                joint_ranks=ranks,
+                # Like thin_record, only the leading generals are flagged: a rank gap
+                # far down the list is noise nobody reads.
+                model_dependent_rank=(
+                    None if ranks is None else in_top and ranks.gap > rank_gap_places
+                ),
+            )
+        )
+    return tuple(out)
 
 
 def _headline_p_next(

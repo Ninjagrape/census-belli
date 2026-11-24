@@ -8,12 +8,22 @@ from typing import Any, Final
 
 from pipeline.paths import data_path
 
-__all__ = ["STORED_CI_LEVEL", "ReportParams"]
+__all__ = [
+    "FLAG_TOP_N",
+    "RANK_GAP_PLACES",
+    "STORED_CI_LEVEL",
+    "THIN_RECORD_BATTLES",
+    "ReportParams",
+]
 
 # general_skill_estimates stores the 95% interval only, so no other level can
 # be reported without recomputing it, which this stage must not do.
 STORED_CI_LEVEL: Final[float] = 0.95
 MAX_FLOAT_PRECISION: Final[int] = 12
+# Defaults for the two reader-facing flags; agents/report.yaml may override them.
+THIN_RECORD_BATTLES: Final[int] = 6
+FLAG_TOP_N: Final[int] = 50
+RANK_GAP_PLACES: Final[int] = 50
 
 
 @dataclass(frozen=True)
@@ -31,6 +41,13 @@ class ReportParams:
         top_n: Rows of the headline table in the static report.
         ci_level: Credible level shown; must equal the stored 95%.
         min_battles: Fewest credited battles for a headline rank.
+        thin_record_battles: A flagged-set general with fewer credited battles
+            than this carries the thin-record flag.
+        flag_top_n: How many leading headline generals the thin-record flag
+            and its disclosure cover.
+        rank_gap_places: A general whose pooled and joint-comparator ranks
+            differ by more than this many places carries the model-dependent
+            rank flag.
         show_rank_overlap: Whether adjacent-rank overlap is flagged.
         overlap_threshold: Overlap share of the narrower interval above which
             adjacent ranks are flagged.
@@ -48,6 +65,9 @@ class ReportParams:
     top_n: int
     ci_level: float
     min_battles: int
+    thin_record_battles: int
+    flag_top_n: int
+    rank_gap_places: int
     show_rank_overlap: bool
     overlap_threshold: float
     explorer_max_generals: int
@@ -86,6 +106,9 @@ class ReportParams:
             top_n=int(params.get("top_n", 100)),
             ci_level=float(params.get("ci_level", STORED_CI_LEVEL)),
             min_battles=int(params.get("min_battles", 3)),
+            thin_record_battles=int(params.get("thin_record_battles", THIN_RECORD_BATTLES)),
+            flag_top_n=int(params.get("flag_top_n", FLAG_TOP_N)),
+            rank_gap_places=int(params.get("rank_gap_places", RANK_GAP_PLACES)),
             show_rank_overlap=bool(params.get("show_rank_overlap", True)),
             overlap_threshold=float(params.get("overlap_threshold", 0.5)),
             explorer_max_generals=int(params.get("explorer_max_generals", 1000)),
@@ -108,6 +131,9 @@ class ReportParams:
         for name, value in (
             ("top_n", self.top_n),
             ("min_battles", self.min_battles),
+            ("thin_record_battles", self.thin_record_battles),
+            ("flag_top_n", self.flag_top_n),
+            ("rank_gap_places", self.rank_gap_places),
             ("explorer_max_generals", self.explorer_max_generals),
         ):
             if value < 1:

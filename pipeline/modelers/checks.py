@@ -94,6 +94,8 @@ def circularity_check(
     beta_main: float,
     beta_joint_mean: float,
     beta_joint_sd: float,
+    beta_between_var: float = 0.0,
+    n_rounds: int = 1,
     skill_main: np.ndarray,
     skill_joint: np.ndarray,
     score_main: np.ndarray,
@@ -108,9 +110,12 @@ def circularity_check(
     """Compare the imputed-data fit with the joint latent-troops fit (R2).
 
     Passes when the pooled and joint ``beta_force`` differ by at most
-    ``slope_sd_factor`` joint sds, skill means correlate (Spearman) at least
+    ``slope_sd_factor * sqrt(joint_sd^2 + B / m)``, skill means correlate (Spearman) at least
     ``min_spearman`` over generals with ``min_battles`` or more battles, and
     the top-``n`` sets share at least ``min(min_overlap, 0.8 n)`` generals.
+    ``B / m`` is the Monte Carlo error of the pooled mean from the finite
+    number of imputation rounds, which the joint sd does not include. With
+    the defaults (``B = 0``, ``m = 1``) the limit is the joint-sd one.
     This does not test the shared-error limitation (handover-log 21.7).
 
     Args:
@@ -118,6 +123,9 @@ def circularity_check(
         beta_main: Pooled ``beta_force`` mean.
         beta_joint_mean: Joint-fit ``beta_force`` mean.
         beta_joint_sd: Joint-fit ``beta_force`` sd.
+        beta_between_var: ``B``, between-round variance of the per-round
+            posterior-mean ``beta_force``.
+        n_rounds: ``m``, number of imputation rounds pooled.
         skill_main: Pooled skill means.
         skill_joint: Joint-fit skill means.
         score_main: Ranking score from the pooled fit (higher is better).
@@ -131,9 +139,18 @@ def circularity_check(
 
     Returns:
         A warning-severity result.
+
+    Raises:
+        ValueError: If ``n_rounds < 1`` or ``beta_between_var < 0``.
     """
+    if n_rounds < 1:
+        raise ValueError(f"n_rounds must be at least 1, got {n_rounds}")
+    if beta_between_var < 0:
+        raise ValueError(f"beta_between_var must be non-negative, got {beta_between_var}")
     slope_gap = abs(beta_main - beta_joint_mean)
-    slope_ok = slope_gap <= slope_sd_factor * beta_joint_sd
+    mc_var = beta_between_var / n_rounds
+    slope_limit = slope_sd_factor * float(np.sqrt(beta_joint_sd**2 + mc_var))
+    slope_ok = slope_gap <= slope_limit
 
     keep = battles_per_general >= min_battles
     if int(keep.sum()) >= _MIN_FOR_CORRELATION:
@@ -154,7 +171,8 @@ def circularity_check(
     shifts = np.abs(rank_main[top_main] - rank_joint[top_main])
     passed = bool(slope_ok and rho_ok and overlap_ok)
     parts = [
-        f"beta_force gap {slope_gap:.3f} (limit {slope_sd_factor * beta_joint_sd:.3f})",
+        f"beta_force gap {slope_gap:.3f} (limit {slope_limit:.3f} = {slope_sd_factor:g} * "
+        f"sqrt(joint_sd^2 + B/m), B/m {mc_var:.4f})",
         f"skill Spearman {rho:.3f} (min {min_spearman})",
         f"top-{n_top} overlap {overlap} (min {required:.0f})",
     ]
@@ -167,6 +185,9 @@ def circularity_check(
             "beta_force_main": beta_main,
             "beta_force_joint": beta_joint_mean,
             "beta_force_joint_sd": beta_joint_sd,
+            "beta_force_between_var": beta_between_var,
+            "n_rounds": n_rounds,
+            "beta_force_limit": slope_limit,
             "spearman": rho,
             "n_correlated": int(keep.sum()),
             "top_overlap": overlap,

@@ -23,6 +23,7 @@ __all__ = [
     "OVERLAP_METHOD_NOTE",
     "STATIC_DISCLOSURES",
     "coverage_disclosures",
+    "flag_disclosures",
     "interval_method_note",
     "merge_disclosures",
     "p_above_next_note",
@@ -68,8 +69,15 @@ STATIC_DISCLOSURES: Final[tuple[str, ...]] = (
     "subordinate inherits the result of the leader above them. Effective battles are shown "
     "beside rank for that reason; the skill interval width shows how much a general's own "
     "record pins down their skill.",
+    "WAR is expected WAR, not a count of results. Each credited battle gives a general the "
+    "model's expected score for their side minus that of a replacement-level commander in the "
+    "same battle, with the same troops, opponent and posture, and the expected score uses the "
+    "general's skill as estimated from their whole record. A general rated above replacement "
+    "therefore gains WAR from every credited battle, including battles they lost, and one rated "
+    "below loses WAR even in victories. The evaluate stage's realised_war sensitivity run "
+    "credits the actual result instead.",
     "Expected score is P(win) plus half of P(indecisive) under the model. It is shown as "
-    "expected score, never as a win probability, and WAR is expected WAR.",
+    "expected score, never as a win probability.",
     "Troop figures for the Union side at Yellow Bayou (1864) and the Pompeian side at Ruspina "
     "(46 BC) are floors: the sources count only part of the force (cavalry at Yellow Bayou, "
     "infantry at Ruspina), so both sides are understated.",
@@ -227,6 +235,48 @@ def run_disclosures(
 
 
 _MAX_SPANS: Final[int] = 8
+
+
+def flag_disclosures(
+    *,
+    n_thin: int,
+    flag_top_n: int,
+    thin_record_battles: int,
+    n_model_dependent: int | None,
+    rank_gap_places: int,
+) -> tuple[str, ...]:
+    """Sentences for the thin-record and model-dependent-rank flags.
+
+    Args:
+        n_thin: Top-``flag_top_n`` generals with a thin record.
+        flag_top_n: Size of the leading set the thin-record flag covers.
+        thin_record_battles: Credited battles below which a record is thin.
+        n_model_dependent: Top-``flag_top_n`` generals whose pooled and joint ranks differ by more
+            than ``rank_gap_places``; None when the comparator ranks were
+            unavailable.
+        rank_gap_places: The rank gap threshold.
+
+    Returns:
+        Two sentences, the second saying so when the check was unavailable.
+    """
+    thin = (
+        f"{n_thin} of the top {flag_top_n} generals have a thin record (fewer than "
+        f"{thin_record_battles} credited battles), so their rank rests on little evidence and "
+        "is flagged in the headline table and the exports."
+    )
+    if n_model_dependent is None:
+        model = (
+            "The model-dependent rank check is unavailable for this run: the joint "
+            "latent-troops comparator left no per-general ranks, so no general is flagged."
+        )
+    else:
+        model = (
+            f"Of the top {flag_top_n} generals, {_plural(n_model_dependent, 'general')} "
+            f"{_verb(n_model_dependent, 'ranks', 'rank')} more than {rank_gap_places} places "
+            "apart in the imputed-data fit and the joint latent-troops comparator fit, and "
+            f"{_verb(n_model_dependent, 'is', 'are')} flagged as model-dependent."
+        )
+    return (thin, model)
 
 
 def _plural(n: int, noun: str) -> str:
@@ -417,8 +467,10 @@ def _troops(c: CoverageStats) -> str | None:
         return None
     by_era = "; ".join(f"{e.era} {e.weak} of {e.total}" for e in c.troop_eras if e.total)
     bound_text = (
-        f" {_plural(bound, 'side')} {_verb(bound, 'rests', 'rest')} only on an upper or lower "
-        "bound ('up to' or 'at least')."
+        f" {_plural(bound, 'side')} {_verb(bound, 'has', 'have')} only an upper or lower bound "
+        "('up to' or 'at least'); the model treats "
+        f"{_verb(bound, 'it', 'them')} as missing and imputes {_verb(bound, 'it', 'them')} like a "
+        "side with no report, without using the bound."
         if bound
         else ""
     )

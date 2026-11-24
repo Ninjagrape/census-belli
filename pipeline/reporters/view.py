@@ -6,12 +6,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import structlog
+
 from pipeline.reporters.config import ReportParams
 from pipeline.reporters.coverage import CoverageStats, with_component_counts, with_component_sizes
 from pipeline.reporters.disclosures import (
     INTERVAL_METHOD_NOTE,
     STATIC_DISCLOSURES,
     coverage_disclosures,
+    flag_disclosures,
     interval_method_note,
     merge_disclosures,
     p_above_next_note,
@@ -21,16 +24,25 @@ from pipeline.reporters.records import (
     BattleDetail,
     EvaluationInfo,
     GeneralEstimate,
+    JointRanks,
     ModelGate,
     PooledDraws,
     PooledPairDraws,
     RubinInfo,
 )
 from pipeline.reporters.status import provisional_reasons
-from pipeline.reporters.tables import RankedGeneral, split_generals, top_headline, z_for_level
+from pipeline.reporters.tables import (
+    RankedGeneral,
+    apply_flags,
+    split_generals,
+    top_headline,
+    z_for_level,
+)
 from pipeline.reporters.within_war import WithinWarTables, build_within_war, component_ranks
 
 __all__ = ["ReportView", "build_view"]
+
+logger = structlog.get_logger()
 
 
 @dataclass(frozen=True)
@@ -107,6 +119,7 @@ def build_view(
     pooled_draws: PooledDraws | None = None,
     coverage: CoverageStats | None = None,
     pair_draws: PooledPairDraws | None = None,
+    joint_ranks: Mapping[int, JointRanks] | None = None,
 ) -> ReportView:
     """Combine the loaded inputs into one view, applying the split and the flags.
 
@@ -127,6 +140,9 @@ def build_view(
             no coverage sentences.
         pair_draws: Pooled (general, war) draws for within-war rank intervals;
             None leaves the intervals out.
+        joint_ranks: Pooled and joint-comparator ranks by general; None (older
+            runs) leaves the model-dependent flag unset and says so in the
+            disclosures.
 
     Returns:
         The view.
@@ -140,6 +156,15 @@ def build_view(
         overlap_threshold=params.overlap_threshold,
         show_overlap=params.show_rank_overlap,
         pooled=pooled_draws,
+    )
+    if joint_ranks is None:
+        logger.warning("report_model_dependent_rank_unavailable", run_id=run_id)
+    headline = apply_flags(
+        headline,
+        thin_record_battles=params.thin_record_battles,
+        flag_top_n=params.flag_top_n,
+        rank_gap_places=params.rank_gap_places,
+        joint_ranks=joint_ranks,
     )
     reasons = provisional_reasons(
         model_gates,
@@ -172,6 +197,15 @@ def build_view(
             n_ranks_in_gaps=_ranks_in_gaps(headline, under),
         ),
         coverage_text,
+        flag_disclosures(
+            n_thin=sum(1 for g in headline if g.thin_record),
+            flag_top_n=params.flag_top_n,
+            thin_record_battles=params.thin_record_battles,
+            n_model_dependent=(
+                None if joint_ranks is None else sum(1 for g in headline if g.model_dependent_rank)
+            ),
+            rank_gap_places=params.rank_gap_places,
+        ),
     )
     within_war = build_within_war(
         battles,

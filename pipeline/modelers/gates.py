@@ -172,6 +172,8 @@ def run_gates(
                 beta_main=pooled.beta_force_mean,
                 beta_joint_mean=joint.beta_force_mean,
                 beta_joint_sd=joint.beta_force_sd,
+                beta_between_var=pooled.beta_force_between,
+                n_rounds=pooled.n_rounds,
                 skill_main=pooled.skill_mean,
                 skill_joint=joint.skill_mean,
                 score_main=pooled.score,

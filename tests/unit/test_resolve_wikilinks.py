@@ -43,6 +43,7 @@ from pipeline.resolvers.wikilinks import (
     build_sitelink_query,
     fetch_redirect_qids,
     fetch_sitelink_qids,
+    is_junk_label,
 )
 from pipeline.stages.base import StageContext
 from pipeline.stages.resolve import (
@@ -564,3 +565,48 @@ def test_a_title_labelled_link_to_a_human_wins_over_a_non_person_verdict() -> No
         "Q131691",
         "infobox_wikilink",
     )
+
+
+# ─── Junk Wikidata labels ────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("James pp", True),
+        ("Charles de Gaulle", False),
+        ("Yi Sun-sin", False),
+        ("Khalid ibn al-Walid", False),
+        ("Dov Joseph", False),
+        ("Louis XIV of France", False),
+        ("Gaius Julius Caesar", False),
+        ("Jan van Speyk", False),
+    ],
+)
+def test_is_junk_label(label: str, expected: bool) -> None:
+    assert is_junk_label(label) is expected
+
+
+def test_a_junk_label_is_replaced_by_the_linked_title() -> None:
+    junk = Candidate(qid="Q6135209", label="James pp", birth_year=1831, death_year=1882)
+    mentions = [_mention("General Ledlie", ("James H. Ledlie",))]
+
+    with capture_logs() as logs:
+        run = _resolve(mentions, _Source([], [junk]), {"James H. Ledlie": "Q6135209"})
+
+    decision = run.of("General Ledlie")
+    assert decision.canonical_name == "James H. Ledlie"
+    assert decision.qid == "Q6135209"
+    replaced = [e for e in logs if e["event"] == "resolve_wikilink_label_replaced"]
+    assert replaced and replaced[0]["label"] == "James pp"
+    summary = [e for e in logs if e["event"] == "resolve_wikilinks"]
+    assert summary[0]["label_replaced"] == 1
+
+
+def test_a_matching_label_is_kept() -> None:
+    run = _resolve(
+        [_mention("G. H. Thomas", ("George Henry Thomas",))],
+        _Source([], [THOMAS]),
+        TITLES,
+    )
+    assert run.of("G. H. Thomas").canonical_name == "George Henry Thomas"

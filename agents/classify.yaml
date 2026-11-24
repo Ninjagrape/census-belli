@@ -256,6 +256,23 @@ command_role_prompt:
       "review_reason": "..." or null
     }}
 
+# Appended to the END of a command_role request's user message, and only for a
+# side whose accepted first answer marked every person-commander 'unknown'.
+# command_role_prompt itself must not change (editing it re-keys every cached
+# answer), so the second look is a second request with this tail instead.
+command_role_retry_nudge: >-
+  A first reading of this side marked every commander 'unknown'. Read the
+  article text again for explicit evidence of who commanded: a commander
+  described as leading the army, commanding a wing, division, contingent or
+  fleet, holding overall authority, or being present without directing. Assign
+  those roles, ranks and weights from that evidence. Listing order, fame and
+  title are still not evidence. Judge the command relationship only. Do not
+  let the result of the battle influence the answer: praise or blame for the
+  outcome ("under X's overall command the column was routed", "X's victory")
+  is not evidence of who directed the fighting. Ask the same question you
+  would ask if the other side had won. If the text truly gives no such
+  evidence, return the same all-unknown equal split again.
+
 # ──── TASK A2: SOLE-LISTED COMMANDER (handover-log §44) ──────────────────────
 #
 # Asked only for a side whose single listed commander would otherwise get
