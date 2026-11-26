@@ -88,7 +88,7 @@ already do for a connection they did not open.
 from __future__ import annotations
 
 import math
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, cast
@@ -96,6 +96,7 @@ from typing import Any, Final, cast
 import structlog
 
 from pipeline.db import get_connection
+from pipeline.parallel import map_ordered, resolve_workers
 from pipeline.paths import data_path
 from pipeline.reconcilers import store
 from pipeline.reconcilers.design import (
@@ -124,7 +125,7 @@ from pipeline.reconcilers.model import (
     noise_prior_medians,
     sample,
 )
-from pipeline.reconcilers.neutral import summarise_neutral, write_neutral_draws
+from pipeline.reconcilers.neutral import NeutralSummary, summarise_neutral, write_neutral_draws
 from pipeline.reconcilers.prior_check import (
     DEFAULT_DRAWS,
     DEFAULT_SEED,
@@ -137,6 +138,7 @@ from pipeline.reconcilers.report import build_report, write_report
 from pipeline.reconcilers.summarise import (
     DEFAULT_MAX_MEDIAN_MCSE_LOG,
     DEFAULT_MAX_QUANTILE_MCSE_FRAC,
+    SummaryResult,
     summarise_fit,
 )
 from pipeline.stages.base import StageContext
@@ -403,74 +405,142 @@ def _prior_check(model: Any, design: Design, params: dict[str, Any]) -> dict[str
     )
 
 
-def _fit_neutral_troops(
-    conn: Any,
-    *,
-    design: Design,
-    priors: ModelPriors,
-    reports: list[Report],
-    params: dict[str, Any],
-    ci_mass: float,
-    inflation: InflationPrior,
-    run_id: int,
-    processed_root: Path,
-    ancient_cutoff_year: int,
-) -> dict[str, Any]:
-    """Fit the regime-neutral troops model and write it if it converged.
+@dataclass(frozen=True)
+class _FitTask:
+    """Everything one worker needs to fit and summarise one model, as plain data.
 
-    Args:
-        conn: An open database connection.
-        design: The design the published troops fit used.
-        priors: The troops hierarchy scales.
-        reports: Every loaded report, for the side-to-battle mapping.
-        params: The spec's ``params`` mapping.
-        ci_mass: The credible interval's total mass.
+    Workers rebuild the ``pm.Model`` from ``design`` (arrays); no connection,
+    model object or closure crosses the process boundary.
+
+    Attributes:
+        kind: ``"published"`` (the quantity's fit) or ``"neutral"`` (the
+            regime-neutral second troops fit).
+        quantity: ``"troops"`` or ``"casualties"``.
+        design: The quantity's design.
+        priors: The quantity's hierarchy scales.
         inflation: The fitted claim-regime inflation prior.
+        params: The spec's ``params`` mapping.
+        reports: Every loaded report.
+        ancient_cutoff_year: The era fallback's cutoff year.
+        ci_mass: The credible interval's total mass.
         run_id: The shared ``model_runs`` id.
-        processed_root: Where the draws file goes.
-        ancient_cutoff_year: The era fallback's cutoff year, for the recovery
-            diagnostics' ancient group.
+        computed_at: The timestamp to stamp estimates with.
+    """
 
-    Returns:
-        The ``troops_neutral`` diagnostics block, including whether the fit was
-        written.
+    kind: str
+    quantity: str
+    design: Design
+    priors: ModelPriors
+    inflation: InflationPrior
+    params: dict[str, Any]
+    reports: list[Report]
+    ancient_cutoff_year: int
+    ci_mass: float
+    run_id: int
+    computed_at: datetime
+
+
+@dataclass(frozen=True)
+class _FitDone:
+    """A worker's result: the summary (small; the trace stays in the worker)."""
+
+    summary: SummaryResult | NeutralSummary
+    prior_predictive: dict[str, Any]
+
+
+def _describe_task(task: _FitTask) -> str:
+    return f"reconcile {task.quantity} {task.kind} fit"
+
+
+def _run_fit_task(task: _FitTask) -> _FitDone:
+    """Build, check, sample and summarise one model. Touches no database.
+
+    Module-level so a spawned worker can import it. Seeds come from
+    ``task.params`` exactly as in a sequential run.
 
     Raises:
         Exception: Whatever sampling raises, re-raised after logging.
     """
+    params = task.params
+    neutral = task.kind == "neutral"
     model = build_model(
-        design,
-        priors=priors,
-        inflation=inflation,
-        neutral=True,
-        ancient_cutoff_year=ancient_cutoff_year,
+        task.design,
+        priors=task.priors,
+        inflation=task.inflation,
+        neutral=neutral,
+        ancient_cutoff_year=task.ancient_cutoff_year,
     )
-    # The neutral fit has its own, tighter era prior and no regime offsets, so the
-    # published fit's prior check says nothing about it.
-    prior_predictive = _prior_check(model, design, params)
+    # Before the fit, with its own seed: the prior sampler does not touch the
+    # posterior's seed stream. The neutral fit has its own, tighter era prior and
+    # no regime offsets, so the published fit's prior check says nothing about it.
+    prior_predictive = _prior_check(model, task.design, params)
     try:
         idata = sample(model, SamplerSettings.from_params(params))
     except Exception:
-        logger.error("reconcile_neutral_sampling_failed", run_id=run_id)
+        logger.error(
+            "reconcile_neutral_sampling_failed" if neutral else "reconcile_sampling_failed",
+            quantity=task.quantity,
+            run_id=task.run_id,
+            hint="model_runs row left incomplete; model_run_recorded will fail",
+        )
         raise
 
-    battle_of_side = {r.side_id: r.battle_id for r in reports if r.quantity == "troops"}
-    summary = summarise_neutral(
-        idata,
-        design,
-        battle_of_side,
-        run_id=run_id,
-        ci_mass=ci_mass,
-        max_quantile_mcse_frac=_max_quantile_mcse_frac(params),
-        max_median_mcse_log=_max_median_mcse_log(params),
-        year_of_side={r.side_id: r.year_astronomical for r in reports if r.quantity == "troops"},
-        recovery=RecoverySettings.from_params(params),
-        ancient_cutoff_year=ancient_cutoff_year,
-        noise_medians=noise_prior_medians(priors, inflation),
-        battle_nu=priors.side_prior_nu,
-        inflation=inflation,
+    if neutral:
+        troops = [r for r in task.reports if r.quantity == "troops"]
+        return _FitDone(
+            summarise_neutral(
+                idata,
+                task.design,
+                {r.side_id: r.battle_id for r in troops},
+                run_id=task.run_id,
+                ci_mass=task.ci_mass,
+                max_quantile_mcse_frac=_max_quantile_mcse_frac(params),
+                max_median_mcse_log=_max_median_mcse_log(params),
+                year_of_side={r.side_id: r.year_astronomical for r in troops},
+                recovery=RecoverySettings.from_params(params),
+                ancient_cutoff_year=task.ancient_cutoff_year,
+                noise_medians=noise_prior_medians(task.priors, task.inflation),
+                battle_nu=task.priors.side_prior_nu,
+                inflation=task.inflation,
+            ),
+            prior_predictive,
+        )
+    return _FitDone(
+        summarise_fit(
+            idata,
+            task.design,
+            task.reports,
+            run_id=task.run_id,
+            ci_mass=task.ci_mass,
+            inflation=task.inflation,
+            priors=task.priors,
+            computed_at=task.computed_at,
+            max_quantile_mcse_frac=_max_quantile_mcse_frac(params),
+            max_median_mcse_log=_max_median_mcse_log(params),
+            recovery=RecoverySettings.from_params(params),
+            ancient_cutoff_year=task.ancient_cutoff_year,
+        ),
+        prior_predictive,
     )
-    summary.diagnostics["prior_predictive_neutral"] = prior_predictive
+
+
+def _write_neutral(
+    conn: Any,
+    done: _FitDone,
+    *,
+    params: dict[str, Any],
+    run_id: int,
+    processed_root: Path,
+) -> dict[str, Any]:
+    """Write the regime-neutral troops fit if it converged (parent process only).
+
+    Returns:
+        The ``troops_neutral`` diagnostics block, including whether the fit was
+        written.
+    """
+    summary = done.summary
+    assert isinstance(summary, NeutralSummary)
+    summary.diagnostics["prior_predictive_neutral"] = done.prior_predictive
     worst = summary.diagnostics["worst"]
     written = _passes_global_thresholds(worst, params)
     summary.diagnostics["written"] = written
@@ -497,100 +567,23 @@ def _fit_neutral_troops(
     return summary.diagnostics
 
 
-def _fit_quantity(
+def _write_quantity(
     conn: Any,
+    done: _FitDone,
+    task: _FitTask,
     *,
-    quantity: str,
-    reports: list[Report],
-    params: dict[str, Any],
-    ancient_cutoff_year: int,
-    ci_mass: float,
-    inflation: InflationPrior,
-    run_id: int,
-    computed_at: datetime,
     counts: ReconcileCounts,
-    processed_root: Path,
-) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """Fit one quantity's model and write its estimates, under a shared run id.
-
-    Troops also gets the regime-neutral second fit, on the same design.
-
-    Args:
-        conn: An open database connection.
-        quantity: ``"troops"`` or ``"casualties"``.
-        reports: Every usable report from :func:`~pipeline.reconcilers.load.load_reports`,
-            both quantities together -- :func:`~pipeline.reconcilers.design.build_design`
-            and :func:`~pipeline.reconcilers.summarise.summarise_fit` each filter
-            to their own quantity internally.
-        params: The spec's ``params`` mapping.
-        ancient_cutoff_year: The era fallback's cutoff year.
-        ci_mass: The credible interval's total mass.
-        inflation: The fitted claim-regime inflation prior, shared across
-            both quantities.
-        run_id: The ``model_runs`` row both quantities this invocation fits
-            are recorded under.
-        computed_at: The timestamp to stamp every record with.
-        counts: Counters to accumulate ``sides_estimated`` and
-            ``sources_updated`` into.
-        processed_root: Where the neutral draws file is written.
+) -> dict[str, Any]:
+    """Write one quantity's estimates if its fit converged (parent process only).
 
     Returns:
         This quantity's diagnostics payload from
-        :func:`~pipeline.reconcilers.summarise.summarise_fit`, and the neutral
-        fit's diagnostics block (None for casualties).
-
-    Raises:
-        Exception: Whatever :func:`~pipeline.reconcilers.model.sample` raises.
-            Re-raised after logging; the caller is responsible for leaving
-            the shared ``model_runs`` row incomplete rather than completing
-            it on this quantity's behalf.
+        :func:`~pipeline.reconcilers.summarise.summarise_fit`.
     """
-    priors = ModelPriors.from_params(params, quantity=quantity)
-    design = build_design(
-        reports,
-        quantity=quantity,
-        ancient_cutoff_year=ancient_cutoff_year,
-        counts=counts,
-        min_battles_per_source_effect=int(
-            params.get("min_battles_per_source_effect", DEFAULT_MIN_BATTLES_PER_SOURCE_EFFECT)
-        ),
-        merge_ranges=bool(params.get("merge_ranges", True)),
-        noise_cutoff_year=_noise_cutoff_year(params),
-    )
-    model = build_model(
-        design, priors=priors, inflation=inflation, ancient_cutoff_year=ancient_cutoff_year
-    )
-    # Before the fit, with its own seed: the prior sampler does not touch the
-    # posterior's seed stream.
-    prior_predictive = _prior_check(model, design, params)
-
-    try:
-        idata = sample(model, SamplerSettings.from_params(params))
-    except Exception:
-        logger.error(
-            "reconcile_sampling_failed",
-            quantity=quantity,
-            run_id=run_id,
-            hint="model_runs row left incomplete; model_run_recorded will fail",
-        )
-        raise
-
-    summary = summarise_fit(
-        idata,
-        design,
-        reports,
-        run_id=run_id,
-        ci_mass=ci_mass,
-        inflation=inflation,
-        priors=priors,
-        computed_at=computed_at,
-        max_quantile_mcse_frac=_max_quantile_mcse_frac(params),
-        max_median_mcse_log=_max_median_mcse_log(params),
-        recovery=RecoverySettings.from_params(params),
-        ancient_cutoff_year=ancient_cutoff_year,
-    )
-
-    summary.diagnostics["prior_predictive"] = prior_predictive
+    summary = done.summary
+    assert isinstance(summary, SummaryResult)
+    quantity, params, run_id = task.quantity, task.params, task.run_id
+    summary.diagnostics["prior_predictive"] = done.prior_predictive
 
     # Write only a converged fit. The model_convergence gate runs after the
     # stage, so writing first let an unconverged run overwrite the last good
@@ -606,7 +599,7 @@ def _fit_quantity(
             conn,
             cast(Quantity, quantity),
             side_ids={e.side_id for e in summary.side_estimates},
-            source_ids={r.source_id for r in reports if r.quantity == quantity},
+            source_ids={r.source_id for r in task.reports if r.quantity == quantity},
         )
         _warn_low_precision(quantity, worst, run_id)
     else:
@@ -620,28 +613,61 @@ def _fit_quantity(
         store.log_withheld_sides(
             conn,
             cast(Quantity, quantity),
-            side_ids=set(design.side_ids),
+            side_ids=set(task.design.side_ids),
             run_id=run_id,
             reason="; ".join(_failed_thresholds(worst, params)),
         )
+    return summary.diagnostics
 
-    # Judged and written on its own diagnostics, whatever happened to the
-    # published fit above.
-    neutral_diagnostics = None
-    if quantity == "troops":
-        neutral_diagnostics = _fit_neutral_troops(
-            conn,
-            design=design,
-            priors=priors,
-            reports=reports,
-            params=params,
-            ci_mass=ci_mass,
-            inflation=inflation,
-            run_id=run_id,
-            processed_root=processed_root,
+
+def _plan_fits(
+    *,
+    quantities: list[str],
+    reports: list[Report],
+    params: dict[str, Any],
+    ancient_cutoff_year: int,
+    ci_mass: float,
+    inflation: InflationPrior,
+    run_id: int,
+    computed_at: datetime,
+    counts: ReconcileCounts,
+) -> list[_FitTask]:
+    """Build every design (in the parent, where ``counts`` lives) and list the fits.
+
+    Order is the sequential order: per quantity its published fit, then for
+    troops the regime-neutral second fit on the same design.
+    """
+    tasks: list[_FitTask] = []
+    for quantity in quantities:
+        priors = ModelPriors.from_params(params, quantity=quantity)
+        design = build_design(
+            reports,
+            quantity=quantity,
             ancient_cutoff_year=ancient_cutoff_year,
+            counts=counts,
+            min_battles_per_source_effect=int(
+                params.get("min_battles_per_source_effect", DEFAULT_MIN_BATTLES_PER_SOURCE_EFFECT)
+            ),
+            merge_ranges=bool(params.get("merge_ranges", True)),
+            noise_cutoff_year=_noise_cutoff_year(params),
         )
-    return summary.diagnostics, neutral_diagnostics
+        for kind in ("published", "neutral") if quantity == "troops" else ("published",):
+            tasks.append(
+                _FitTask(
+                    kind=kind,
+                    quantity=quantity,
+                    design=design,
+                    priors=priors,
+                    inflation=inflation,
+                    params=params,
+                    reports=reports,
+                    ancient_cutoff_year=ancient_cutoff_year,
+                    ci_mass=ci_mass,
+                    run_id=run_id,
+                    computed_at=computed_at,
+                )
+            )
+    return tasks
 
 
 def _span_guard_diagnostics(counts: ReconcileCounts) -> dict[str, Any]:
@@ -765,22 +791,33 @@ def _run_body(
 
         per_quantity_diagnostics: dict[str, dict[str, Any]] = {}
         neutral_blocks: dict[str, dict[str, Any]] = {}
-        for quantity in quantities_with_reports:
-            per_quantity_diagnostics[quantity], neutral_block = _fit_quantity(
-                conn,
-                quantity=quantity,
-                reports=reports,
-                params=params,
-                ancient_cutoff_year=ancient_cutoff_year,
-                ci_mass=ci_mass,
-                inflation=inflation,
-                run_id=run_id,
-                computed_at=computed_at,
-                counts=counts,
-                processed_root=processed_root,
-            )
-            if neutral_block is not None:
-                neutral_blocks["troops_neutral"] = neutral_block
+        tasks = _plan_fits(
+            quantities=quantities_with_reports,
+            reports=reports,
+            params=params,
+            ancient_cutoff_year=ancient_cutoff_year,
+            ci_mass=ci_mass,
+            inflation=inflation,
+            run_id=run_id,
+            computed_at=computed_at,
+            counts=counts,
+        )
+        # Fits run in workers (the two big troop fits side by side, then
+        # casualties). Results arrive in task order and only this process writes,
+        # each one as soon as it is next in line.
+        workers = resolve_workers(params.get("parallel_fits"), 1)
+        for task, done in zip(
+            tasks,
+            map_ordered(_run_fit_task, tasks, max_workers=workers, describe=_describe_task),
+            strict=True,
+        ):
+            if task.kind == "neutral":
+                neutral_blocks["troops_neutral"] = _write_neutral(
+                    conn, done, params=params, run_id=run_id, processed_root=processed_root
+                )
+                continue
+            quantity = task.quantity
+            per_quantity_diagnostics[quantity] = _write_quantity(conn, done, task, counts=counts)
             # Both quantities point at the one shared run id: see the module
             # docstring for why splitting this across two model_runs rows
             # would leave model_convergence and estimates_are_not_stale

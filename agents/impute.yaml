@@ -138,7 +138,7 @@ params:
   outcome_conditioning: substantive
   smc_max_tries: 2000                 # proposals per battle per round before SIR on the tried set
   smc_batch: 64
-  smc_covariate_draws: 200            # covariate-only draws behind each battle's x_diff moments
+  smc_covariate_draws: 1000           # covariate-only draws behind each battle's x_diff moments
   smc_cap_hit_battle_limit: 0.01      # warn when more than this share of battles ever hit the cap
   model_config: config/model_default.yaml
 
@@ -154,7 +154,7 @@ params:
   mcmc_chains: 4
   mcmc_tune: 1500
   mcmc_target_accept: 0.9
-  mcmc_cores: 1                       # >1 respawns the interpreter under pytest on Windows
+  mcmc_cores: 1                       # nutpie ignores this; chains run on min(chains, cpu) threads. Set nuts_sampler_kwargs cores to control threads
   random_seed: 20261006
   nuts_sampler: nutpie
 

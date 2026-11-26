@@ -28,7 +28,7 @@ slope (water and air battles differ), interval probability over
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -39,11 +39,11 @@ from scipy.linalg import solve_triangular
 from pipeline.imputers.conditional import (
     SMC_ACCEPT_STREAM,
     SMC_THETA_STREAM,
+    PosteriorSamples,
     RoundContext,
-    battle_posterior,
     select_theta_indices,
 )
-from pipeline.imputers.design import ImputeDesign
+from pipeline.imputers.design import BattleBlock, ImputeDesign
 from pipeline.modelers.design import outcome_digest, structural_hash
 from pipeline.modelers.ordinal import PROB_FLOOR, interval_probability, linear_predictor
 from pipeline.modelers.records import ModelDesign
@@ -61,6 +61,7 @@ __all__ = [
     "acceptance_probability",
     "build_smc_plan",
     "draw_accepted",
+    "marginal_proposer",
 ]
 
 logger = structlog.get_logger()
@@ -249,11 +250,13 @@ def _weight_entropy(weights: np.ndarray) -> float:
     return float(-(positive * np.log(positive)).sum())
 
 
-def draw_accepted(
+# Draws ``m`` candidate side vectors (MNAR delta included), shape ``(m, n)``.
+Proposer = Callable[[int], np.ndarray]
+
+
+def accept_from(
     battle: SmcBattle,
-    mean: np.ndarray,
-    chol: np.ndarray,
-    shift: np.ndarray,
+    propose: Proposer,
     rng: np.random.Generator,
     outcome: OutcomeDraws,
     t: int,
@@ -262,19 +265,15 @@ def draw_accepted(
     max_tries: int = DEFAULT_MAX_TRIES,
     batch: int = DEFAULT_BATCH,
 ) -> np.ndarray:
-    """Draw one battle's side vector from the outcome-conditioned posterior.
+    """Rejection-sample one battle's side vector from a proposal, with a SIR fallback.
 
-    Proposals are the covariate model's conditional draw plus the MNAR delta;
-    the delta goes in before acceptance so the outcome sees the shifted sides.
-    At the cap the result is one candidate chosen by sampling importance
-    resampling over all those tried, weighted by their acceptance probability.
+    Candidates are accepted with ``P(outcome | eta(candidate), theta_t)``. At the
+    cap the result is one candidate chosen by sampling importance resampling over
+    all those tried, weighted by their acceptance probability.
 
     Args:
         battle: The battle.
-        mean: Conditional posterior mean of its impute sides.
-        chol: Cholesky factor of the conditional precision (see
-            :func:`pipeline.imputers.conditional.battle_posterior`).
-        shift: MNAR delta per impute side of the battle.
+        propose: Draws ``m`` candidates as an ``(m, n)`` array; it may use ``rng``.
         rng: The acceptance generator.
         outcome: The outcome model's draws.
         t: The posterior draw this round uses.
@@ -283,17 +282,15 @@ def draw_accepted(
         batch: Proposals per vectorised step.
 
     Returns:
-        The accepted vector, shape ``(n,)``, delta included.
+        The accepted vector, shape ``(n,)``.
     """
-    n = len(mean)
     tried: list[np.ndarray] = []
     probs: list[np.ndarray] = []
     used = 0
     stats.battle_rounds += 1
     while used < max_tries:
         m = min(batch, max_tries - used)
-        noise = solve_triangular(chol.T, rng.standard_normal((n, m)), lower=False)
-        candidates = (mean[:, None] + noise).T + shift[None, :]
+        candidates = propose(m)
         p = acceptance_probability(battle, candidates, outcome, t)
         accepted = np.flatnonzero(rng.uniform(size=m) < p)
         if accepted.size:
@@ -319,6 +316,211 @@ def draw_accepted(
     )
     pick = int(rng.choice(len(weights), p=weights))
     return np.asarray(np.concatenate(tried)[pick])
+
+
+def draw_accepted(
+    battle: SmcBattle,
+    mean: np.ndarray,
+    chol: np.ndarray,
+    shift: np.ndarray,
+    rng: np.random.Generator,
+    outcome: OutcomeDraws,
+    t: int,
+    stats: SmcStats,
+    *,
+    max_tries: int = DEFAULT_MAX_TRIES,
+    batch: int = DEFAULT_BATCH,
+) -> np.ndarray:
+    """Draw one battle's side vector from a fixed Gaussian proposal, outcome-conditioned.
+
+    The proposal is one conditional Gaussian (fixed ``mean`` and precision factor)
+    plus the MNAR delta, which goes in before acceptance so the outcome sees the
+    shifted sides. The rounds themselves use :func:`marginal_proposer`; this
+    fixed-parameter form is the exactness reference for the acceptance step.
+
+    Args:
+        battle: The battle.
+        mean: Conditional posterior mean of its impute sides.
+        chol: Cholesky factor of the conditional precision (see
+            :func:`pipeline.imputers.conditional.battle_posterior`).
+        shift: MNAR delta per impute side of the battle.
+        rng: The acceptance generator.
+        outcome: The outcome model's draws.
+        t: The posterior draw this round uses.
+        stats: Counters to update.
+        max_tries: Proposal cap.
+        batch: Proposals per vectorised step.
+
+    Returns:
+        The accepted vector, shape ``(n,)``, delta included.
+    """
+    n = len(mean)
+
+    def propose(m: int) -> np.ndarray:
+        noise = solve_triangular(chol.T, rng.standard_normal((n, m)), lower=False)
+        return np.asarray((mean[:, None] + noise).T + shift[None, :])
+
+    return accept_from(battle, propose, rng, outcome, t, stats, max_tries=max_tries, batch=batch)
+
+
+@dataclass(frozen=True)
+class _RandomStatic:
+    """One random-effect block's per-battle indices, fixed across rounds."""
+
+    seen_index: np.ndarray
+    unseen: np.ndarray
+    unseen_slot: np.ndarray
+    n_unseen: int
+
+
+@dataclass(frozen=True)
+class _BattleStatic:
+    """Everything of a battle's proposal that does not change from round to round."""
+
+    rows: np.ndarray
+    era: np.ndarray
+    categorical: tuple[tuple[str, np.ndarray], ...]
+    polity: _RandomStatic
+    commander: _RandomStatic
+    obs_local: np.ndarray
+    obs_grid: tuple[np.ndarray, np.ndarray]
+
+
+def _random_static(index: np.ndarray, full_index: np.ndarray, rows: np.ndarray) -> _RandomStatic:
+    """Which sides of a battle have an unseen level, and which unseen level each shares."""
+    idx = index[rows]
+    unseen = idx < 0
+    levels, slot = np.unique(full_index[rows][unseen], return_inverse=True)
+    unseen_slot = np.zeros(len(rows), dtype=np.int64)
+    unseen_slot[unseen] = slot
+    return _RandomStatic(np.maximum(idx, 0), unseen, unseen_slot, int(len(levels)))
+
+
+def _battle_static(design: ImputeDesign, block: BattleBlock) -> _BattleStatic:
+    """Index one battle's sides into the posterior arrays, once."""
+    rows = block.rows
+    obs = block.obs_local
+    return _BattleStatic(
+        rows=rows,
+        era=design.era_index[rows],
+        categorical=tuple(
+            (name, cat.index[rows])
+            for name, cat in (
+                ("beta_out", design.outcome),
+                ("beta_type", design.battle_type),
+                ("beta_def", design.defender),
+            )
+        ),
+        polity=_random_static(design.polity.index, design.polity.full_index, rows),
+        commander=_random_static(design.commander.index, design.commander.full_index, rows),
+        obs_local=obs,
+        obs_grid=(obs[:, None], obs[None, :]),
+    )
+
+
+def _random_effects(
+    samples: np.ndarray | None,
+    tau: np.ndarray | None,
+    static: _RandomStatic,
+    f: np.ndarray,
+    rng: np.random.Generator,
+) -> np.ndarray | float:
+    """Per-candidate random effect of each side: the draw's effect, or a fresh prior draw.
+
+    A level the covariate fit never saw has no posterior; each candidate draws it
+    from ``N(0, tau_f^2)``, shared by the battle's sides with that level.
+    """
+    if samples is None or tau is None:
+        return 0.0
+    effect = samples[f[:, None], static.seen_index[None, :]]
+    if static.n_unseen:
+        fresh = tau[f][:, None] * rng.standard_normal((len(f), static.n_unseen))
+        effect = np.where(static.unseen[None, :], fresh[:, static.unseen_slot], effect)
+    return np.asarray(effect)
+
+
+def marginal_proposer(
+    static: _BattleStatic,
+    block: BattleBlock,
+    post: PosteriorSamples,
+    ctx: RoundContext,
+    shift: np.ndarray,
+    rng: np.random.Generator,
+) -> Proposer:
+    """Candidates from the battle's covariate-model marginal, outcome-blind.
+
+    This is the distribution the outcome-model fit used as its ``x_diff`` prior
+    (moment-matched over :func:`pipeline.imputers.conditional.covariate_draws`):
+    parameters averaged over the covariate posterior, not fixed at one draw. Each
+    candidate takes a fresh posterior draw index ``f`` (all fixed effects and the
+    seen levels' random effects from that draw), fresh effects for unseen polity
+    and commander levels from ``tau_p[f]`` and ``tau_c[f]``, then the conditional
+    Gaussian of the battle effect, residual and reconcile likelihood given those,
+    with the round's reconcile ``theta_shift``.
+
+    Why not the round's own draw: its unseen-level effects are fixed before any
+    acceptance, so only the residual (about 20% of the force-difference variance
+    when random-effect variance dominates sigma) would be proposed. Acceptance
+    would then act on 20% of the prior the outcome model assumed, and the rest,
+    outcome-free, would never be pulled by the outcome. That halved the rounds'
+    mean force difference given the outcome (pooled beta_force 0.54 against theta 0.78).
+
+    Decision: unseen levels are drawn independently per battle and per candidate,
+    as the theta fit's independent-battle prior treats them. One unseen commander in
+    several missing battles therefore no longer shares one draw within a round.
+
+    Args:
+        static: The battle's round-invariant indices.
+        block: The battle's impute block (likelihood).
+        post: The covariate model's pooled posterior.
+        ctx: The round's context, for its reconcile shift of the means and theta.
+        shift: MNAR delta of the battle's sides.
+        rng: The acceptance generator (every random number the proposal uses).
+
+    Returns:
+        A function drawing ``m`` candidates, shape ``(m, n)``, delta included.
+    """
+    n = len(static.rows)
+    n_total = len(post.tau_b)
+    eye = np.eye(n)[None]
+    m_lik = block.m_lik
+    if block.shift_loading is not None and ctx.theta_shift is not None:
+        m_lik = m_lik + block.shift_loading @ ctx.theta_shift
+    era_shift = None if ctx.era_shift is None else ctx.era_shift[static.rows]
+    categorical = {
+        "beta_out": post.beta_out,
+        "beta_type": post.beta_type,
+        "beta_def": post.beta_def,
+    }
+
+    def propose(m: int) -> np.ndarray:
+        f = rng.integers(0, n_total, size=m)
+        mu = post.a_era[f[:, None], static.era[None, :]]
+        for name, index in static.categorical:
+            samples = categorical[name]
+            if samples is not None:
+                mu = mu + samples[f[:, None], index[None, :]]
+        mu = mu + _random_effects(post.v_polity, post.tau_p, static.polity, f, rng)
+        mu = mu + _random_effects(post.c_cmd, post.tau_c, static.commander, f, rng)
+        if era_shift is not None:
+            mu = mu + era_shift[None, :]
+        sigma_sq = (post.sigma[f] ** 2)[:, None, None]
+        tau_sq = (post.tau_b[f] ** 2)[:, None, None]
+        # Sherman-Morrison inverse of sigma^2 I + tau^2 J, as battle_posterior has it.
+        prior_precision = (eye - tau_sq / (sigma_sq + n * tau_sq)) / sigma_sq
+        precision = prior_precision
+        rhs = np.einsum("mij,mj->mi", prior_precision, mu)
+        if len(static.obs_local):
+            precision = prior_precision.copy()
+            precision[:, static.obs_grid[0], static.obs_grid[1]] += block.precision
+            rhs[:, static.obs_local] += block.precision @ m_lik
+        chol = np.linalg.cholesky(precision)
+        mean = np.linalg.solve(precision, rhs[..., None])[..., 0]
+        z = rng.standard_normal((m, n, 1))
+        noise = np.linalg.solve(chol.transpose(0, 2, 1), z)[..., 0]
+        return np.asarray(mean + noise + shift[None, :])
+
+    return propose
 
 
 @dataclass(frozen=True)
@@ -348,6 +550,9 @@ class SmcPlan:
     priors_digest: str | None = None
     max_tries: int = DEFAULT_MAX_TRIES
     batch: int = DEFAULT_BATCH
+    _static: dict[int, _BattleStatic] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def new_stats(self) -> SmcStats:
         """A fresh counter for one run of rounds."""
@@ -363,6 +568,7 @@ class SmcPlan:
     def redraw_round(
         self,
         design: ImputeDesign,
+        post: PosteriorSamples,
         values: np.ndarray,
         ctx: RoundContext,
         j: int,
@@ -372,13 +578,18 @@ class SmcPlan:
     ) -> None:
         """Replace one round's plan battles by their accepted vectors, in place.
 
-        The acceptance generator is its own stream, ``[seed, j, SMC_ACCEPT_STREAM]``,
-        so the covariate draws every other battle keeps are unchanged.
+        Candidates come from each battle's covariate marginal
+        (:func:`marginal_proposer`), not from the round's own posterior draw, so
+        they match the prior the outcome-model fit used. The acceptance generator
+        is its own stream, ``[seed, j, SMC_ACCEPT_STREAM]``, and supplies every
+        number the proposals use, so the covariate draws every other battle keeps
+        are unchanged.
 
         Args:
             design: The impute design.
+            post: The covariate model's pooled posterior.
             values: The round's plain draw, ``(n_sides,)``; modified in place.
-            ctx: The round's conditioning parameters.
+            ctx: The round's conditioning parameters (reconcile shift only).
             j: Round index.
             seed: Base seed.
             shift: MNAR delta per impute side (zero where it does not apply).
@@ -388,12 +599,13 @@ class SmcPlan:
         t = self.theta_index[j]
         for battle in self.battles:
             block = design.battles[battle.block]
-            mean, chol = battle_posterior(block, ctx.means, ctx.tau_b, ctx.sigma, ctx.theta_shift)
-            values[block.rows] = draw_accepted(
+            static = self._static.get(battle.block)
+            if static is None:
+                static = self._static[battle.block] = _battle_static(design, block)
+            propose = marginal_proposer(static, block, post, ctx, shift[block.rows], rng)
+            values[block.rows] = accept_from(
                 battle,
-                mean,
-                chol,
-                shift[block.rows],
+                propose,
                 rng,
                 self.outcome,
                 t,

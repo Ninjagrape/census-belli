@@ -97,13 +97,20 @@ design:
   # asserts it).
   superior_weight: 0.25
 
+# Independent fits (the per-round fits and the joint comparator) run in this many
+# worker processes. Peak threads = this x sampler.chains (3 x 4 = 12); each worker
+# holds one fit's trace, well under 1 GB. 1 runs everything in-process, sequentially.
+# Draws do not depend on it: every fit sets its own seed.
+parallel_fits: 3
+
 sampler:
   # 1500 + 1500 per chain: the skill vector is non-centred, so ESS for the
   # weakest general (one battle, wide posterior) is the binding constraint.
   draws: 3000
   tune: 1500
   chains: 4
-  # More than one core respawns the interpreter under pytest on Windows.
+  # nutpie ignores this (PyMC 5.28 does not forward it); chains already run on
+  # min(chains, cpu) threads. Set nuts_sampler_kwargs cores to control threads.
   cores: 1
   target_accept: 0.9
   # Second attempt for a round that fails the write thresholds; same data, new seed.

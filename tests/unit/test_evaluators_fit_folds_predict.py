@@ -215,7 +215,9 @@ def _stub_sampling(
         seen.append(kw.get("loglik_weight"))
         return "model"
 
-    def fake_fit(_model: Any, _mp: Any, *, seed: int, label: str) -> FitOutcome:
+    def fake_fit(
+        _model: Any, _mp: Any, *, seed: int, label: str, compile_key: Any = None
+    ) -> FitOutcome:
         i = int(label.rsplit("_", 1)[1])
         worst = {"max_rhat": 1.0, "min_ess_bulk": 2000.0, "divergences": 0}
         if not ok[i]:

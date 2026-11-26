@@ -160,17 +160,25 @@ def test_joint_fit_failure_degrades_to_none(monkeypatch: pytest.MonkeyPatch) -> 
     def boom(*args: object, **kwargs: object) -> object:
         raise RuntimeError("sampler exploded")
 
-    monkeypatch.setattr(stage, "_fit_joint", boom)
-
-    result = stage._try_fit_joint(
+    # An input-loading failure in the parent and a sampler failure in the
+    # worker both leave the comparator out without failing the stage.
+    monkeypatch.setattr(stage, "_joint_inputs", boom)
+    prepared = stage._prepare_joint(
         None,
         owns_connection=False,
         mp=load_model_params({}),
         design=build_design(battle(1, (1,), (2,))),
         imputation_run_id=1,
     )
+    monkeypatch.setattr(stage, "build_joint_latent_model", boom)
+    task = stage._JointTask(
+        build_design(battle(1, (1,), (2,))), np.zeros(2), np.ones(2), load_model_params({})
+    )
+    done = stage._run_joint_task(task)
 
-    assert result is None
+    assert prepared is None
+    assert done.outcome is None and done.error == "sampler exploded"
+    assert stage._complete_joint(None, False, 7, done) is None
 
 
 def test_circularity_gate_says_so_when_the_joint_fit_did_not_run() -> None:

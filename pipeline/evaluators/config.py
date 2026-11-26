@@ -47,6 +47,8 @@ class EvaluateParams:
             scores are optimistic until per-fold re-imputation exists; the
             result is then marked ``leak_affected``. Only consulted when
             ``cv_reimpute`` is off.
+        parallel_fits: Worker processes for the independent fits (CV folds and
+            sensitivity refits); 1 runs them in-process, one after another.
         cv_reimpute: Re-impute each fold's training rounds with that fold's own
             outcome-model fit (needs the refit inputs impute writes beside
             substantive rounds). Covariate rounds are unaffected.
@@ -71,6 +73,7 @@ class EvaluateParams:
     raw: Mapping[str, Any]
     allow_cv_leak_substantive: bool = False
     cv_reimpute: bool = True
+    parallel_fits: int = 1
 
     @classmethod
     def from_mapping(cls, params: Mapping[str, Any]) -> EvaluateParams:
@@ -113,6 +116,7 @@ class EvaluateParams:
             raw=dict(params),
             allow_cv_leak_substantive=bool(params.get("allow_cv_leak_substantive", False)),
             cv_reimpute=bool(params.get("cv_reimpute", True)),
+            parallel_fits=max(1, int(params.get("parallel_fits", 1))),
         )
         out._validate()
         return out

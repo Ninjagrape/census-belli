@@ -1205,3 +1205,49 @@ observed_only 0.873 compares different battle populations. Decisions (Opus):
   loosened (mean 0.05 -> 0.15, std rel 0.1 -> 0.2) because it pinned old-stream values.
   Unit 3109 pass, ruff clean, mypy clean (175 files), slow recovery test pass (covariate
   0.824, substantive 0.883, theta 0.922, |pooled - theta| 0.039 < 0.069).
+
+### 18.13 Refit 12 discarded: SMC proposal defect (2026-11-27)
+
+- Refit 12 (impute 208, model 250): pooled beta_force 0.542, below main theta 0.781
+  (sd 0.131; sigma_skill 1.51, beta_def -0.39, c1 0.26, c2 10.7) and observed_only
+  0.879. BMR reproduced run 208 exactly from `refit_inputs.pkl` (rounds match sides.csv
+  to 1.8e-15). Acceptance likelihood, side mapping, sign and theta layout are correct
+  (offline exact Gibbs step gives the latent posterior; model x_diff equals acceptance
+  x_diff to 4e-15).
+- **Defect:** `smc.py` `redraw_round` proposes from `battle_posterior(block, ctx.means)`
+  with `ctx.means` fixed per round, including fresh prior draws for unseen polity and
+  commander levels (tau_c 0.71, tau_p 0.38); only the within-battle residual (sigma
+  0.32, ~0.45 sd on x_diff) is proposed, while theta's prior is the full marginal
+  (x_sd ~1.0). Acceptance acts on ~20% of x_diff variance. Mean x_diff | outcome, none
+  measured: rounds +0.136 / -0.017 vs latent +0.316 / -0.269; logistic slope 0.11 vs 0.24.
+  Same flaw in per-fold CV (`reimpute.py`). Synthetic tests had small random-effect
+  variance, so they passed.
+- **Fix (Sonnet, worktree `../census-belli-speed`):** each candidate drawn from the
+  full per-battle marginal (fresh posterior draw index, fresh unseen-level effects,
+  battle effect, residual, reconcile likelihood); unseen levels independent per battle
+  (decision, matches theta's prior). Regression test with dominant random effects must
+  fail on the old proposal.
+- Battle 60 is the only decisive-grade (k=4) battle; all 1,030 victories are k=3, so
+  c2 -> 10.7 and the 5-level likelihood is effectively 3-level. All cap hits are there.
+  Data check for battle 60's grade (historiography).
+- Impute 10,997 s: covariate NUTS ~10,580 s (was 2,629 s total in run 164). Prime
+  suspect `mcmc_cores: 4` -> PyMC `threadpool_limits(4)` BLAS oversubscription on the
+  batched MvNormal; batch 2 resets cores to 1.
+- Refit 12 ranking must not be published; run 206 stays current. Rerun from impute
+  after the fix and BMR.
+- **Fix reviewed (BMR, 2026-11-27): GO for a rerun from impute.** Proposal now equals
+  the theta x-prior marginal (`smc.py` `marginal_proposer` ~446-523); acceptance exact.
+  Corpus replay on run 208 inputs: mean x_diff none-measured win/loss +0.320/-0.253
+  (latent +0.316/-0.269; old +0.136/-0.017), one +0.363/-0.211, both +0.295/-0.280;
+  logistic slope none 0.448 (latent 0.473, old 0.112); first-accept index 3.44, 9 cap
+  hits of 60,920 (battle 60); 17.5 s for 40 rounds. `smc_covariate_draws` 200 -> 1000.
+  **Decision:** posterior index f and unseen-level effects are drawn independently per
+  battle and candidate, so an imputed dataset is not one joint posterior-predictive draw
+  across battles; between-round spread slightly understated (sd of group mean 0.054 vs
+  0.069 latent), Rubin B for beta_force effect negligible (MEDIUM, accepted).
+  **Prediction for the rerun:** pooled beta_force ~0.75 (0.72-0.79), within ~0.05 of its
+  own theta, below observed_only 0.879. Below 0.70 or > 0.08 under theta means another
+  defect.
+- Merged to main's working tree (uncommitted): batch 1 parallel fits, batch 2
+  bit-identical speedups (cores back to 1, save_warmup False, diagnostics reuse,
+  compile-once `pipeline/reconcilers/compiled_sampler.py`), and this fix.

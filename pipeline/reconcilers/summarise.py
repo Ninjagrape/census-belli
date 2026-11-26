@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import json
 import math
+import weakref
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -310,6 +311,36 @@ def summarise_fit(
     )
 
 
+# The gate pass and the widening step ask for the same quantile MCSEs of the same
+# fit (each costs seconds on a large trace). One entry, held by weak reference so
+# it never keeps a trace alive; a different fit or quantile recomputes.
+_MCSE_MEMO: dict[str, Any] = {"ref": None, "values": {}}
+
+
+def _mu_side_quantile_mcse(idata: az.InferenceData, q: float) -> np.ndarray:
+    """Quantile MCSE of ``mu_side`` at ``q``, reused across calls on the same fit.
+
+    Returns a copy-safe array: callers index it and never write to it.
+    """
+    import arviz as az  # noqa: PLC0415 - deliberately deferred; see module docstring
+
+    ref = _MCSE_MEMO["ref"]
+    if ref is None or ref() is not idata:
+        try:
+            _MCSE_MEMO["ref"] = weakref.ref(idata)
+        except TypeError:  # not weak-referenceable: no memo
+            return np.asarray(
+                az.mcse(idata, var_names=["mu_side"], method="quantile", prob=q)["mu_side"].values,
+                dtype=float,
+            )
+        _MCSE_MEMO["values"] = {}
+    values: dict[float, np.ndarray] = _MCSE_MEMO["values"]
+    if q not in values:
+        mcse = az.mcse(idata, var_names=["mu_side"], method="quantile", prob=q)["mu_side"]
+        values[q] = np.asarray(mcse.values, dtype=float)
+    return values[q]
+
+
 def widening_margins(
     idata: az.InferenceData, ci_mass: float, side_ids: list[int]
 ) -> dict[int, tuple[float, float]]:
@@ -326,7 +357,6 @@ def widening_margins(
         quantile. A non-finite MCSE (a single chain) gives a zero margin. Empty
         when ``side_ids`` is, without computing anything.
     """
-    import arviz as az  # noqa: PLC0415 - deliberately deferred; see module docstring
 
     if not side_ids or "mu_side" not in idata.posterior:
         return {}
@@ -334,8 +364,7 @@ def widening_margins(
     labels = _coord_labels(idata, "side")
     errors: list[np.ndarray] = []
     for q in (lower_q, 1.0 - lower_q):
-        mcse = az.mcse(idata, var_names=["mu_side"], method="quantile", prob=q)["mu_side"]
-        errors.append(np.asarray(mcse.values, dtype=float))
+        errors.append(_mu_side_quantile_mcse(idata, q))
     margins: dict[int, tuple[float, float]] = {}
     for side_id in side_ids:
         if str(side_id) not in labels:
@@ -1380,7 +1409,6 @@ def _side_quantile_mcse(
         the limit it is furthest past (``"relative"`` or ``"absolute"``). A
         non-finite MCSE (a single chain) is skipped, as a non-finite rhat is.
     """
-    import arviz as az  # noqa: PLC0415 - deliberately deferred; see module docstring
 
     if "mu_side" not in idata.posterior:
         return 0, None, {}
@@ -1392,8 +1420,7 @@ def _side_quantile_mcse(
     labels = _coord_labels(idata, "side")
     errors = np.full((len(quantiles), mu.shape[1]), np.nan)
     for i, q in enumerate(quantiles):
-        mcse = az.mcse(idata, var_names=["mu_side"], method="quantile", prob=q)["mu_side"]
-        errors[i] = np.asarray(mcse.values, dtype=float)
+        errors[i] = _mu_side_quantile_mcse(idata, q)
     relative = errors / width
     # Each limit becomes a ratio to its own bound, so one argmax ranks sides by
     # how far past either limit they are. Only the median has an absolute limit.

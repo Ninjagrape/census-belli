@@ -29,6 +29,7 @@ still ends up with ``bias_run_id`` pointing at the one run both
 
 from __future__ import annotations
 
+import itertools
 import json
 from datetime import UTC
 from typing import Any, Final
@@ -366,10 +367,10 @@ def write_side_estimates(conn: Any, estimates: list[SideEstimate]) -> int:
         How many rows were written.
     """
     written = 0
-    for estimate in estimates:
-        statement = _SIDE_STATEMENT_BY_QUANTITY[estimate.quantity]
-        conn.execute(
-            statement,
+    # Consecutive rows that share a statement go in one executemany, so the rows
+    # reach the database in the original order.
+    for quantity, group in itertools.groupby(estimates, key=lambda e: e.quantity):
+        rows = [
             {
                 "side_id": estimate.side_id,
                 "value": estimate.value,
@@ -380,9 +381,11 @@ def write_side_estimates(conn: Any, estimates: list[SideEstimate]) -> int:
                 "n_sources": estimate.n_sources,
                 "method": estimate.method,
                 "updated_at": estimate.updated_at,
-            },
-        )
-        written += 1
+            }
+            for estimate in group
+        ]
+        conn.execute(_SIDE_STATEMENT_BY_QUANTITY[quantity], rows)
+        written += len(rows)
     for quantity in {e.quantity for e in estimates}:
         conn.execute(
             _DELETE_STALE_WITHHELD,
@@ -533,18 +536,21 @@ def write_neutral_estimates(conn: Any, estimates: list[NeutralSideEstimate]) -> 
     Returns:
         How many rows were written.
     """
-    for estimate in estimates:
+    if estimates:
         conn.execute(
             _UPDATE_SIDE_NEUTRAL,
-            {
-                "side_id": estimate.side_id,
-                "value": estimate.value,
-                "lo": estimate.lo,
-                "hi": estimate.hi,
-                "log_mean": estimate.log_mean,
-                "log_sd": estimate.log_sd,
-                "run_id": estimate.run_id,
-            },
+            [
+                {
+                    "side_id": estimate.side_id,
+                    "value": estimate.value,
+                    "lo": estimate.lo,
+                    "hi": estimate.hi,
+                    "log_mean": estimate.log_mean,
+                    "log_sd": estimate.log_sd,
+                    "run_id": estimate.run_id,
+                }
+                for estimate in estimates
+            ],
         )
     return len(estimates)
 
@@ -566,10 +572,8 @@ def write_source_biases(conn: Any, biases: list[SourceBias]) -> int:
         How many rows were written.
     """
     written = 0
-    for bias in biases:
-        statement = _SOURCE_STATEMENT_BY_QUANTITY[bias.quantity]
-        conn.execute(
-            statement,
+    for quantity, group in itertools.groupby(biases, key=lambda b: b.quantity):
+        rows = [
             {
                 "source_id": bias.source_id,
                 "bias_mu": bias.bias_mu,
@@ -579,7 +583,9 @@ def write_source_biases(conn: Any, biases: list[SourceBias]) -> int:
                 "run_id": bias.run_id,
                 "n_reports": bias.n_reports,
                 "updated_at": bias.updated_at,
-            },
-        )
-        written += 1
+            }
+            for bias in group
+        ]
+        conn.execute(_SOURCE_STATEMENT_BY_QUANTITY[quantity], rows)
+        written += len(rows)
     return written

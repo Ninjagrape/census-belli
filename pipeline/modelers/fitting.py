@@ -8,6 +8,7 @@ them, which is not random.
 
 from __future__ import annotations
 
+from collections.abc import Hashable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
 
@@ -46,8 +47,24 @@ class FitOutcome:
     converged: bool
     attempts: list[dict[str, Any]]
 
+    def stripped(self) -> FitOutcome:
+        """A copy without the posterior, for returning from a worker process.
 
-def fit_with_retry(model: pm.Model, params: ModelParams, *, seed: int, label: str) -> FitOutcome:
+        The trace is large and only the draws extracted from it are used after
+        a fit, so a worker extracts them first and ships this instead. The
+        copy's ``idata`` is None, not a posterior.
+        """
+        return replace(self, idata=None)
+
+
+def fit_with_retry(
+    model: pm.Model,
+    params: ModelParams,
+    *,
+    seed: int,
+    label: str,
+    compile_key: Hashable | None = None,
+) -> FitOutcome:
     """Sample, and retry once if the write thresholds are missed.
 
     Args:
@@ -55,6 +72,8 @@ def fit_with_retry(model: pm.Model, params: ModelParams, *, seed: int, label: st
         params: Run parameters (sampler settings and write thresholds).
         seed: Seed of the first attempt.
         label: A name for the log lines (``round_3``, ``joint``).
+        compile_key: Reuse a compiled model of the same structure (see
+            :func:`pipeline.reconcilers.model.sample`); None compiles afresh.
 
     Returns:
         The first attempt that converged, else the retry.
@@ -70,7 +89,7 @@ def fit_with_retry(model: pm.Model, params: ModelParams, *, seed: int, label: st
             else params.retry_target_accept,
         )
         try:
-            idata = sample(model, settings)
+            idata = sample(model, settings, compile_key=compile_key)
         except Exception:
             logger.error("model_sampling_failed", fit=label, attempt=attempt)
             raise

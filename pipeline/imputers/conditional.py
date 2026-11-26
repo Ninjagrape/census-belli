@@ -425,12 +425,16 @@ class RoundContext:
         tau_b: Between-battle sd of this posterior draw.
         sigma: Within-battle sd of this posterior draw.
         theta_shift: Centred shared reconcile parameters, or None.
+        era_shift: Per side, the theta shift already added to ``means`` (era
+            loading times theta), or None. Outcome-conditioned proposals that
+            average over posterior draws add it to their own means.
     """
 
     means: np.ndarray
     tau_b: float
     sigma: float
     theta_shift: np.ndarray | None
+    era_shift: np.ndarray | None = None
 
 
 def round_context(
@@ -458,12 +462,16 @@ def round_context(
         The context.
     """
     means = side_means(post, flat, design, rng)
+    era_shift = None
     if theta_shift is not None and era_table is not None:
         # Every side, not only the unobserved: an observed side's likelihood
         # shifts by its own loading, and shifting its prior mean as well keeps
         # the prior-coupled difference to an imputed neighbour from moving.
-        means = means + era_table[design.era_index] @ theta_shift
-    return RoundContext(means, float(post.tau_b[flat]), float(post.sigma[flat]), theta_shift)
+        era_shift = era_table[design.era_index] @ theta_shift
+        means = means + era_shift
+    return RoundContext(
+        means, float(post.tau_b[flat]), float(post.sigma[flat]), theta_shift, era_shift
+    )
 
 
 def covariate_draws(
@@ -562,7 +570,7 @@ def draw_rounds(
         ctx = round_context(design, post, flat, rng, theta_shift, era_table)
         values[j] = conditional_draw(design, ctx.means, ctx.tau_b, ctx.sigma, rng, ctx.theta_shift)
         if smc is not None and stats is not None:
-            smc.redraw_round(design, values[j], ctx, j, seed, shift, stats)
+            smc.redraw_round(design, post, values[j], ctx, j, seed, shift, stats)
     # An SMC battle's accepted vector already carries the delta, so it is not shifted again.
     covered = np.zeros(design.n_sides, dtype=bool) if smc is None else smc.covered_rows(design)
     values = apply_mnar_delta(values, is_imputed & ~covered, design.mnar, mnar_delta)

@@ -339,6 +339,7 @@ informative.
 
 from __future__ import annotations
 
+from collections.abc import Hashable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
@@ -1956,8 +1957,8 @@ def build_sample_kwargs(settings: SamplerSettings) -> dict[str, Any]:
         settings: Sampler settings.
 
     Returns:
-        The kwargs. ``nuts_sampler_kwargs`` is present only when low-rank mass
-        matrix adaptation is enabled and the sampler is nutpie.
+        The kwargs. ``nuts_sampler_kwargs`` is present only for nutpie (it
+        carries ``save_warmup=False``, plus low-rank adaptation when enabled).
     """
     kwargs: dict[str, Any] = {
         "draws": settings.draws,
@@ -1970,6 +1971,10 @@ def build_sample_kwargs(settings: SamplerSettings) -> dict[str, Any]:
     }
     if settings.nuts_sampler and settings.nuts_sampler != "pymc":
         kwargs["nuts_sampler"] = settings.nuts_sampler
+        if settings.nuts_sampler == "nutpie":
+            # pm.sample does not forward save_warmup on the nutpie path and nutpie
+            # defaults to True; nothing reads warmup_posterior, it only costs RAM.
+            kwargs["nuts_sampler_kwargs"] = {"save_warmup": False}
     else:
         # nutpie ignores idata_kwargs and warns; only pass it where it applies.
         # The pointwise log-likelihood is n_obs by n_draws and nothing reads it.
@@ -1978,7 +1983,10 @@ def build_sample_kwargs(settings: SamplerSettings) -> dict[str, Any]:
         if settings.nuts_sampler == "nutpie":
             # nutpie >= 0.16 spells the old low_rank_modified_mass_matrix flag
             # adaptation="low_rank"; PyMC forwards nuts_sampler_kwargs to nutpie.sample.
-            kwargs["nuts_sampler_kwargs"] = {"adaptation": "low_rank"}
+            kwargs["nuts_sampler_kwargs"] = {
+                **kwargs["nuts_sampler_kwargs"],
+                "adaptation": "low_rank",
+            }
         else:
             logger.warning(
                 "reconcile_low_rank_ignored",
@@ -1988,12 +1996,18 @@ def build_sample_kwargs(settings: SamplerSettings) -> dict[str, Any]:
     return kwargs
 
 
-def sample(model: pm.Model, settings: SamplerSettings) -> az.InferenceData:
+def sample(
+    model: pm.Model, settings: SamplerSettings, *, compile_key: Hashable | None = None
+) -> az.InferenceData:
     """Sample a built model.
 
     Args:
         model: The model from :func:`build_model`.
         settings: Sampler settings.
+        compile_key: When set and the sampler is nutpie, reuse a compiled model
+            of the same structure and swap in this model's ``pm.Data`` (see
+            :mod:`pipeline.reconcilers.compiled_sampler`); draws are identical
+            to the ``pm.sample`` path. None compiles afresh.
 
     Returns:
         The posterior, as ArviZ InferenceData.
@@ -2004,6 +2018,13 @@ def sample(model: pm.Model, settings: SamplerSettings) -> az.InferenceData:
     import pymc as pm  # noqa: PLC0415 - deliberately deferred; see module docstring
 
     kwargs = build_sample_kwargs(settings)
+    if compile_key is not None and kwargs.get("nuts_sampler") == "nutpie":
+        from pipeline.reconcilers.compiled_sampler import sample_compiled  # noqa: PLC0415
+
+        try:
+            return sample_compiled(model, settings, kwargs, compile_key)
+        except ImportError:
+            pass  # nutpie missing: take the pm.sample path and its warning fallback below
 
     with model:
         try:

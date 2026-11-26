@@ -799,6 +799,14 @@ def test_model_params_digest_tracks_priors_and_sampler_but_not_the_seed() -> Non
     assert model_params_digest(base) != model_params_digest(other_sampler)
 
 
+def test_model_params_digest_ignores_cores_but_not_draws() -> None:
+    base = load_model_params({})
+    more_cores = load_model_params({"sampler": {"cores": base.sampler.cores + 3}})
+    more_draws = load_model_params({"sampler": {"draws": base.sampler.draws + 1}})
+    assert model_params_digest(base) == model_params_digest(more_cores)
+    assert model_params_digest(base) != model_params_digest(more_draws)
+
+
 def test_manifest_stores_digests_and_the_model_stage_warns_on_mismatch(tmp_path: Path) -> None:
     read = _write_with_digests(tmp_path, "o" * 32, "p" * 32)
     manifest = json.loads((tmp_path / "neutral" / "round_0" / "manifest.json").read_text())
@@ -864,3 +872,150 @@ def test_a_plain_joint_x_prior_biases_the_theta_fit_and_the_impute_derived_prior
     assert abs(impute_derived - truth) < 0.15
     assert plain < truth - 0.2
     assert impute_derived - plain > 0.2
+
+
+# --- the proposal is the covariate marginal the outcome-model fit used as its prior ---
+
+_GROUPS = ("none", "one", "both")
+
+
+def _random_effect_world(
+    per_group: int,
+) -> tuple[
+    ModelDesign, ImputeDesign, PosteriorSamples, dict[str, list[int]], dict[str, np.ndarray]
+]:
+    """Commander effects dominate sigma (tau_c ~0.7 against sigma ~0.3), most commanders unseen.
+
+    Battles come in three groups by how many sides are measured: none (both commanders
+    unseen), one (side A measured, so its commander is seen; B unseen) and both. A seen
+    commander's effect is the posterior draw's ``cA`` (A side) or ``cB`` (B side), the
+    same for every battle, so one exact computation per group covers the whole group.
+    """
+    n_draws = 6
+    rng = np.random.default_rng(5)
+    draw = {
+        "a": 10.0 + 0.1 * rng.standard_normal(n_draws),
+        "tau_c": rng.uniform(0.6, 0.8, n_draws),
+        "sigma": rng.uniform(0.25, 0.35, n_draws),
+        "tau_b": rng.uniform(0.2, 0.4, n_draws),
+        "cA": 0.5 + 0.2 * rng.standard_normal(n_draws),
+        "cB": -0.3 + 0.2 * rng.standard_normal(n_draws),
+    }
+    sides: list[SideInput] = []
+    rows: list[SideRow] = []
+    likes: list[BattleLikelihood] = []
+    battle_ids: dict[str, list[int]] = {g: [] for g in _GROUPS}
+    measured_a = {"none": False, "one": True, "both": True}
+    measured_b = {"none": False, "one": False, "both": True}
+    bid = 0
+    for g in _GROUPS:
+        for _ in range(per_group):
+            bid += 1
+            battle_ids[g].append(bid)
+            sides += battle(
+                bid,
+                (2 * bid,),
+                (2 * bid + 1,),
+                a_outcome="decisive_victory",
+                b_outcome="decisive_defeat",
+            )
+            seen = {"A": measured_a[g], "B": measured_b[g]}
+            for tag, sid in (("A", 2 * bid), ("B", 2 * bid + 1)):
+                key = f"{tag}{bid}" if seen[tag] else f"u{tag}{bid}"
+                rows.append(replace(_row(sid, bid), commander_key=key))
+            ids = tuple(s for s, tag in ((2 * bid, "A"), (2 * bid + 1, "B")) if seen[tag])
+            if ids:
+                m = np.array([10.9, 9.7][: len(ids)])
+                likes.append(BattleLikelihood(bid, ids, m, 4.0 * np.eye(len(ids)), "reconcile"))
+    mdesign = build_model_design(sides)
+    idesign = build_impute_design(rows, likes, PRIORS, "substantive")
+    sampled = idesign.commander.sampled
+    c_cmd = np.stack([draw["cA"] if k.startswith("A") else draw["cB"] for k in sampled], axis=1)
+    post = PosteriorSamples(
+        a_era=np.tile(draw["a"][:, None], (1, len(PRIORS.era_names))),
+        beta_out=None, beta_type=None, beta_def=None, v_polity=None,
+        c_cmd=c_cmd, tau_p=None, tau_c=draw["tau_c"], tau_b=draw["tau_b"], sigma=draw["sigma"],
+        n_chains=1, n_draws=n_draws,
+    )  # fmt: skip
+    return mdesign, idesign, post, battle_ids, draw
+
+
+def _exact_x_diff(
+    g: str, draw: dict[str, np.ndarray], outcome: OutcomeDraws
+) -> tuple[float, float]:
+    """E[x_A - x_B | outcome, measurements, theta] by importance weighting on the marginal prior.
+
+    The prior is the covariate model's marginal over the posterior draws (independent of
+    the code under test), the weights are the measurement likelihood times
+    ``P(decisive victory | eta)``.
+    """
+    rng = np.random.default_rng(99)
+    n = 600_000
+    f = rng.integers(0, len(draw["a"]), n)
+    effect = {
+        "A": draw["cA"][f] if g != "none" else draw["tau_c"][f] * rng.standard_normal(n),
+        "B": draw["cB"][f] if g == "both" else draw["tau_c"][f] * rng.standard_normal(n),
+    }
+    u = draw["tau_b"][f] * rng.standard_normal(n)
+    y = {t: draw["a"][f] + effect[t] + u + draw["sigma"][f] * rng.standard_normal(n) for t in "AB"}
+    w = category_probs(
+        outcome.side_scores[0, 0]
+        - outcome.side_scores[0, 1]
+        + float(np.ravel(outcome.force)[0]) * (y["A"] - y["B"]),
+        float(outcome.c1[0]),
+        float(outcome.c2[0]),
+    )[:, 4]
+    if g != "none":
+        w = w * np.exp(-0.5 * 4.0 * (y["A"] - 10.9) ** 2)
+    if g == "both":
+        w = w * np.exp(-0.5 * 4.0 * (y["B"] - 9.7) ** 2)
+    w = w / w.sum()
+    d = y["A"] - y["B"]
+    mean = float((w * d).sum())
+    var = float((w * (d - mean) ** 2).sum())
+    return mean, float(np.sqrt(var / (1.0 / np.sum(w**2))))
+
+
+def _round_group_means(n_rounds: int = 40, per_group: int = 40) -> dict[str, tuple[float, ...]]:
+    """Per group: simulated mean x_diff, its se, the exact mean and its se."""
+    mdesign, idesign, post, battle_ids, draw = _random_effect_world(per_group)
+    scores = np.zeros(mdesign.n_sides)
+    outcome = _outcome(mdesign, scores, np.full(mdesign.n_battles, 2.0), c1=0.5, c2=1.6)
+    plan = build_smc_plan(idesign, mdesign, outcome, n_rounds=n_rounds, seed=21)
+    assert len(plan.battles) == 3 * per_group
+    rounds = draw_rounds(idesign, post, n_rounds=n_rounds, seed=21, mnar_delta=0.0, smc=plan)
+    row_of_side = {int(s): i for i, s in enumerate(idesign.side_ids)}
+    out: dict[str, tuple[float, ...]] = {}
+    for g in _GROUPS:
+        ra = [row_of_side[2 * b] for b in battle_ids[g]]
+        rb = [row_of_side[2 * b + 1] for b in battle_ids[g]]
+        d = (rounds.values[:, ra] - rounds.values[:, rb]).ravel()
+        exact, exact_se = _exact_x_diff(g, draw, outcome)
+        out[g] = (float(d.mean()), float(d.std(ddof=1) / np.sqrt(d.size)), exact, exact_se)
+    return out
+
+
+def test_round_force_difference_matches_the_exact_posterior_when_random_effects_dominate() -> None:
+    # Regression: proposing from one posterior draw's means fixed the unseen commanders'
+    # effects before acceptance, so acceptance acted on about 20% of the x_diff variance
+    # the outcome fit's prior has and the outcome moved x_diff about a fifth as far.
+    for g, (sim, sim_se, exact, exact_se) in _round_group_means().items():
+        tol = 4.0 * float(np.hypot(sim_se, exact_se))
+        assert abs(sim - exact) < tol, f"{g}: rounds {sim:.3f} vs exact {exact:.3f} (tol {tol:.3f})"
+
+
+def test_covariate_mode_rounds_are_the_plain_conditional_draws() -> None:
+    from pipeline.imputers.conditional import (
+        conditional_draw,
+        round_context,
+        select_draw_indices,
+    )
+
+    world, design = _small_world_designs()
+    post = _post()
+    rounds = draw_rounds(design, post, n_rounds=3, seed=4, mnar_delta=0.0)
+    for j, flat in enumerate(select_draw_indices(post.n_chains, post.n_draws, 3)):
+        rng = np.random.default_rng([4, j])
+        ctx = round_context(design, post, flat, rng, None, None)
+        expected = conditional_draw(design, ctx.means, ctx.tau_b, ctx.sigma, rng, None)
+        np.testing.assert_array_equal(rounds.values[j], expected)

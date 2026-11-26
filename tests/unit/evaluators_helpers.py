@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import yaml
 
+from pipeline.evaluators import fit as fit_module
 from pipeline.evaluators import sensitivity as sens_module
 from pipeline.evaluators.config import EvaluateParams
 from pipeline.evaluators.fit import JointFit, PooledResult, RoundFit
@@ -189,6 +190,7 @@ def _params(tmp_path: Path, **overrides: Any) -> EvaluateParams:
         top_n=3,
         min_top_overlap=2,
         eval_draws=20,
+        parallel_fits=1,  # the fakes are patched into this process; workers would not see them
     )
     raw.update(overrides)
     return EvaluateParams.from_mapping(raw)
@@ -221,7 +223,7 @@ def _inputs(
 
 
 def _patch_sensitivity(monkeypatch: pytest.MonkeyPatch, fitter: FakeFitter) -> None:
-    monkeypatch.setattr(sens_module, "fit_pooled", fitter)
+    monkeypatch.setattr(fit_module, "fit_pooled", fitter)
     monkeypatch.setattr(
         sens_module,
         "repool",

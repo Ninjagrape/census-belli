@@ -116,6 +116,11 @@ params:
   calibration_bins: 5
 
   sensitivity_rounds: 5
+
+  # Independent fits run in this many worker processes: CV folds (pooled and joint
+  # arms) and the sensitivity refits. Peak threads = this x 4 chains = 12. Each worker
+  # holds one fit's trace. Draws are identical to 1 (every fit sets its own seed).
+  parallel_fits: 3
   top_n: 20
   min_top_overlap: 12          # of top_n; scaled down when fewer generals are ranked
 

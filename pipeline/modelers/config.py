@@ -105,6 +105,8 @@ class ModelParams:
         gates: Gate thresholds.
         aggregation: How per-entry WAR is weighted into per-general totals.
         raw: The merged mapping, recorded in ``model_runs.config``.
+        parallel_fits: Worker processes for the stage's independent fits (round fits and the
+            joint comparator); 1 runs them in-process, one after another.
     """
 
     priors: ModelPriors
@@ -129,6 +131,7 @@ class ModelParams:
     gates: GateParams
     aggregation: AggregationConfig
     raw: dict[str, Any]
+    parallel_fits: int = 1
 
     @classmethod
     def from_mapping(cls, merged: Mapping[str, Any]) -> ModelParams:
@@ -209,6 +212,7 @@ class ModelParams:
             gates=GateParams.from_mapping(dict(merged.get("gates") or {})),
             aggregation=AggregationConfig.from_mapping(merged.get("war_aggregation")),
             raw=dict(merged),
+            parallel_fits=max(1, int(merged.get("parallel_fits", 1))),
         )
 
 
@@ -257,7 +261,7 @@ def model_params_digest(mp: ModelParams) -> str:
     The impute stage's outcome-model fit and the model stage use the same
     ``ModelParams``; rounds fitted under other priors or sampler settings are
     conditioned on a different theta than the model stage would estimate. The
-    seed is left out: it changes draws, not the target.
+    seed and ``cores`` are left out: they change draws or speed, not the target.
 
     Args:
         mp: The parameters.
@@ -267,6 +271,8 @@ def model_params_digest(mp: ModelParams) -> str:
     """
     sampler = asdict(mp.sampler)
     sampler.pop("random_seed", None)
+    # Process count only: chains and draws are what define the target, not how many cores run them.
+    sampler.pop("cores", None)
     payload = {"priors": asdict(mp.priors), "sampler": sampler}
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]

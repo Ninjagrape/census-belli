@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from pipeline.imputers.summarise import convergence, is_converged
+from pipeline.imputers.summarise import convergence, convergence_details, is_converged
 
 if TYPE_CHECKING:  # pragma: no cover - for type checking only
     import arviz as az
@@ -166,13 +166,27 @@ def _finite(value: float) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def _variable_convergence(posterior: Any, name: str) -> dict[str, float | None]:
-    """``{max_rhat, min_ess_bulk}`` of one variable (None where undefined)."""
+def _variable_convergence(
+    posterior: Any, name: str, gated: tuple[Any, Any] | None = None
+) -> dict[str, float | None]:
+    """``{max_rhat, min_ess_bulk}`` of one variable (None where undefined).
+
+    Args:
+        posterior: The posterior holding ``name``.
+        name: The variable.
+        gated: The ``(rhat, ess)`` datasets of the gated pass; a variable they
+            hold is read from them (same per-variable arviz result) instead of
+            being recomputed.
+    """
     import arviz as az  # noqa: PLC0415 - deferred like the imputers' import
 
-    subset = posterior[[name]]
-    rhat = np.asarray(az.rhat(subset)[name].values, dtype=float)
-    ess = np.asarray(az.ess(subset, method="bulk")[name].values, dtype=float)
+    if gated is not None and name in gated[0] and name in gated[1]:
+        rhat = np.asarray(gated[0][name].values, dtype=float)
+        ess = np.asarray(gated[1][name].values, dtype=float)
+    else:
+        subset = posterior[[name]]
+        rhat = np.asarray(az.rhat(subset)[name].values, dtype=float)
+        ess = np.asarray(az.ess(subset, method="bulk")[name].values, dtype=float)
     return {
         "max_rhat": _finite(float(np.nanmax(rhat))) if np.isfinite(rhat).any() else None,
         "min_ess_bulk": _finite(float(np.nanmin(ess))) if np.isfinite(ess).any() else None,
@@ -205,10 +219,12 @@ def round_convergence(idata: az.InferenceData) -> dict[str, Any]:
     groups: dict[str, Any] = {"posterior": with_centred.drop_vars("skill")}
     if "sample_stats" in idata.groups():
         groups["sample_stats"] = idata.sample_stats
-    gated = convergence(az.InferenceData(**groups))
+    gated, rhat_ds, ess_ds = convergence_details(az.InferenceData(**groups))
     reference_names = _REFERENCE_VARIABLES + tuple(n for n in _MU_VARIABLES if n in with_centred)
+    # Only raw ``skill`` was left out of the gated pass; the rest are reused.
     gated["reference"] = {
-        name: _variable_convergence(with_centred, name) for name in reference_names
+        name: _variable_convergence(with_centred, name, (rhat_ds, ess_ds))
+        for name in reference_names
     }
     return gated
 

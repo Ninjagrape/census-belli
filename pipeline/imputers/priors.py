@@ -105,7 +105,7 @@ class ImputeParams:
     smc_max_tries: int = 2000
     smc_batch: int = 64
     # Covariate-only draws behind each battle's x_diff moments for the outcome-model fit.
-    smc_covariate_draws: int = 200
+    smc_covariate_draws: int = 1000
     # Corpus gate: warn when more than this share of battles ever hit the try cap.
     smc_cap_hit_battle_limit: float = 0.01
     # The model stage's config file and overrides, so the outcome-model fit uses its priors,

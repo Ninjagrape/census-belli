@@ -94,6 +94,8 @@ from pipeline.modelers.summarise import (
     summarise_single,
     thin_draws,
 )
+from pipeline.parallel import map_ordered
+from pipeline.reconcilers.compiled_sampler import structure_key
 from pipeline.stages.base import StageContext
 
 __all__ = ["run"]
@@ -166,6 +168,160 @@ def _begin(conn: Any, owns_connection: bool, **kwargs: Any) -> int:
     return run_id
 
 
+@dataclass(frozen=True)
+class _RoundTask:
+    """One round's fit as plain data (a worker rebuilds the model from these arrays)."""
+
+    index: int
+    design: ModelDesign
+    x_diff: np.ndarray
+    mp: ModelParams
+    keep_draws: bool
+
+
+@dataclass(frozen=True)
+class _JointTask:
+    """The joint comparator's fit as plain data."""
+
+    design: ModelDesign
+    obs_mean: np.ndarray
+    obs_sd: np.ndarray
+    mp: ModelParams
+
+
+@dataclass(frozen=True)
+class _RoundDone:
+    """A worker's round result: no trace, only what the parent uses.
+
+    ``draws`` is set only for the representative round (``keep_draws``), which
+    the posterior predictive check needs.
+    """
+
+    outcome: FitOutcome
+    reduction: RoundReduction | None
+    draws: PosteriorDraws | None
+    summary: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _JointDone:
+    """A worker's joint result; ``error`` is set instead when the fit raised."""
+
+    outcome: FitOutcome | None
+    fit: PooledFit | None
+    summary: dict[str, Any] | None
+    error: str | None = None
+    error_type: str | None = None
+
+
+def _describe_task(task: _RoundTask | _JointTask) -> str:
+    return f"model round {task.index}" if isinstance(task, _RoundTask) else "model joint fit"
+
+
+def _run_round_task(task: _RoundTask) -> _RoundDone:
+    """Fit and reduce one round. Touches no database; seeds as the sequential code."""
+    mp, design = task.mp, task.design
+    model = build_model(design, task.x_diff, mp.priors)
+    outcome = fit_with_retry(
+        model,
+        mp,
+        seed=mp.sampler.random_seed + task.index,
+        label=f"round_{task.index}",
+        # One compile per worker: later rounds of this design swap x_diff in.
+        compile_key=structure_key("model_round", design, mp.priors),
+    )
+    reduction: RoundReduction | None = None
+    draws: PosteriorDraws | None = None
+    if outcome.converged:
+        draws = thin_draws(extract_draws(outcome.idata, design), mp.draws_kept_per_round)
+        reduction = reduce_draws(
+            design, draws, task.x_diff, mp.replacement_percentile, mp.aggregation
+        )
+    summary = {"round": task.index, **_fit_summary(outcome, draws)}
+    return _RoundDone(outcome.stripped(), reduction, draws if task.keep_draws else None, summary)
+
+
+def _run_joint_task(task: _JointTask) -> _JointDone:
+    """Fit the comparator, degrading to an ``error`` result if it raises.
+
+    Every round converging is not known yet when this runs, and losing the whole
+    ranking to an error in a secondary check would be the wrong trade; the
+    parent logs the failure and the circularity gate reports the comparison did
+    not run.
+    """
+    mp, design = task.mp, task.design
+    try:
+        model = build_joint_latent_model(
+            design, task.obs_mean, task.obs_sd, mp.joint_sigma_w, mp.priors
+        )
+        outcome = fit_with_retry(
+            model, mp, seed=mp.sampler.random_seed + JOINT_SEED_OFFSET, label="joint"
+        )
+        fit: PooledFit | None = None
+        draws: PosteriorDraws | None = None
+        if outcome.converged:
+            draws = thin_draws(extract_draws(outcome.idata, design), mp.draws_kept_per_round)
+            reduction = reduce_draws(design, draws, None, mp.replacement_percentile, mp.aggregation)
+            fit = summarise_single(design, reduction, mp.rank_by)
+        return _JointDone(outcome.stripped(), fit, _fit_summary(outcome, draws))
+    except Exception as exc:
+        return _JointDone(None, None, None, str(exc), type(exc).__name__)
+
+
+def _run_model_task(task: _RoundTask | _JointTask) -> _RoundDone | _JointDone:
+    """Worker entry point: dispatch on the task type."""
+    return _run_round_task(task) if isinstance(task, _RoundTask) else _run_joint_task(task)
+
+
+def _joint_inputs(conn: Any, design: ModelDesign) -> tuple[np.ndarray, np.ndarray]:
+    """Measured log-troop mean and sd per side index (NaN where unmeasured)."""
+    return camp_measurements(design, load_log_troop_measurements(conn))
+
+
+def _prepare_joint(
+    conn: Any,
+    *,
+    owns_connection: bool,
+    mp: ModelParams,
+    design: ModelDesign,
+    imputation_run_id: int,
+) -> tuple[int, _JointTask] | None:
+    """Load the comparator's inputs and create its run row, in the parent.
+
+    Degrades to None if either raises, as the comparator always has: the
+    failure is logged and the circularity gate reports that the comparison did
+    not run.
+    """
+    try:
+        obs_mean, obs_sd = _joint_inputs(conn, design)
+        run_id = _begin(
+            conn,
+            owns_connection,
+            model_type=_model_type(JOINT_MODEL_TYPE, mp.scale),
+            run_name=f"bt_joint_latent_{mp.scale}_imputation{imputation_run_id}",
+            config={
+                "scale": mp.scale,
+                "imputation_run_id": imputation_run_id,
+                "sigma_w": mp.joint_sigma_w,
+            },
+        )
+    except Exception as exc:
+        _log_joint_failure(conn, owns_connection, str(exc), type(exc).__name__)
+        return None
+    return run_id, _JointTask(design, obs_mean, obs_sd, mp)
+
+
+def _log_joint_failure(conn: Any, owns_connection: bool, error: str, error_type: str) -> None:
+    logger.error(
+        "model_joint_fit_failed",
+        error=error,
+        error_type=error_type,
+        hint="continuing without the circularity comparator",
+    )
+    if owns_connection:
+        conn.rollback()
+
+
 def _fit_rounds(
     conn: Any,
     *,
@@ -175,20 +331,28 @@ def _fit_rounds(
     rounds: list[ImputedRound],
     x_diffs: list[np.ndarray],
     imputation_run_id: int,
-) -> tuple[list[_RoundResult], tuple[PosteriorDraws, np.ndarray] | None]:
-    """Fit every round and reduce the ones that converged.
+) -> tuple[list[_RoundResult], tuple[PosteriorDraws, np.ndarray] | None, _JointResult | None]:
+    """Fit every round, and the joint comparator beside them, in worker processes.
+
+    Run rows are created here, in the parent, before dispatch (the rounds first,
+    then the joint, so run ids are the sequential ones); every fit then runs in
+    a worker from plain arrays and each result completes its row here, in task
+    order, while later fits still run. Only this process touches the database.
+
+    The joint fit starts alongside the rounds instead of after them, so it is
+    wasted when a round fails to converge (its row is still completed, but it
+    is not used).
 
     Returns:
-        The per-round results and the thinned draws of the representative
-        round (the middle one by position; rounds are exchangeable draws, so
-        any round is as representative as any other) with its ``x_diff``,
-        for the posterior predictive check. None if that round failed.
+        The per-round results, the thinned draws of the representative round
+        (the middle one by position; rounds are exchangeable draws, so any
+        round is as representative as any other) with its ``x_diff`` for the
+        posterior predictive check (None if that round failed), and the joint
+        comparator's result (None if disabled or it failed).
     """
-    results: list[_RoundResult] = []
     representative = len(rounds) // 2
-    kept: tuple[PosteriorDraws, np.ndarray] | None = None
-    for position, (rnd, x_diff) in enumerate(zip(rounds, x_diffs, strict=True)):
-        run_id = _begin(
+    run_ids = [
+        _begin(
             conn,
             owns_connection,
             model_type=_model_type(ROUND_MODEL_TYPE, mp.scale),
@@ -200,72 +364,69 @@ def _fit_rounds(
             },
             imputation_set=rnd.index,
         )
-        model = build_model(design, x_diff, mp.priors)
-        outcome = fit_with_retry(
-            model, mp, seed=mp.sampler.random_seed + rnd.index, label=f"round_{rnd.index}"
+        for rnd in rounds
+    ]
+    round_tasks = [
+        _RoundTask(rnd.index, design, x_diff, mp, keep_draws=position == representative)
+        for position, (rnd, x_diff) in enumerate(zip(rounds, x_diffs, strict=True))
+    ]
+    joint_prep = (
+        _prepare_joint(
+            conn,
+            owns_connection=owns_connection,
+            mp=mp,
+            design=design,
+            imputation_run_id=imputation_run_id,
         )
-        reduction: RoundReduction | None = None
-        draws: PosteriorDraws | None = None
-        if outcome.converged:
-            draws = thin_draws(extract_draws(outcome.idata, design), mp.draws_kept_per_round)
-            reduction = reduce_draws(
-                design, draws, x_diff, mp.replacement_percentile, mp.aggregation
-            )
-            if position == representative:
-                kept = (draws, x_diff)
-        summary = {"round": rnd.index, **_fit_summary(outcome, draws)}
-        store.complete_run(conn, run_id, summary)
+        if mp.joint_latent
+        else None
+    )
+    tasks: list[_RoundTask | _JointTask] = list(round_tasks)
+    if joint_prep is not None:
+        # First when parallel, so the long comparator overlaps the rounds; last
+        # when inline, which is the sequential order.
+        if mp.parallel_fits > 1:
+            tasks.insert(0, joint_prep[1])
+        else:
+            tasks.append(joint_prep[1])
+
+    results: list[_RoundResult] = []
+    kept: tuple[PosteriorDraws, np.ndarray] | None = None
+    joint: _JointResult | None = None
+    for task, done in zip(
+        tasks,
+        map_ordered(_run_model_task, tasks, max_workers=mp.parallel_fits, describe=_describe_task),
+        strict=True,
+    ):
+        if isinstance(done, _JointDone):
+            assert joint_prep is not None
+            joint = _complete_joint(conn, owns_connection, joint_prep[0], done)
+            continue
+        assert isinstance(task, _RoundTask)
+        run_id = run_ids[len(results)]
+        if task.keep_draws and done.draws is not None:
+            kept = (done.draws, task.x_diff)
+        store.complete_run(conn, run_id, done.summary)
         if owns_connection:
             conn.commit()
         logger.info(
-            "model_round_fitted", round=rnd.index, run_id=run_id, converged=outcome.converged
+            "model_round_fitted", round=task.index, run_id=run_id, converged=done.outcome.converged
         )
-        results.append(_RoundResult(rnd.index, run_id, outcome, reduction, summary))
-    return results, kept
+        results.append(_RoundResult(task.index, run_id, done.outcome, done.reduction, done.summary))
+    return results, kept, joint
 
 
-def _joint_inputs(conn: Any, design: ModelDesign) -> tuple[np.ndarray, np.ndarray]:
-    """Measured log-troop mean and sd per side index (NaN where unmeasured)."""
-    return camp_measurements(design, load_log_troop_measurements(conn))
-
-
-def _fit_joint(
-    conn: Any,
-    *,
-    owns_connection: bool,
-    mp: ModelParams,
-    design: ModelDesign,
-    imputation_run_id: int,
-) -> _JointResult:
-    """Fit the joint latent-troops comparator (R2)."""
-    model = build_joint_latent_model(
-        design, *_joint_inputs(conn, design), mp.joint_sigma_w, mp.priors
-    )
-    run_id = _begin(
-        conn,
-        owns_connection,
-        model_type=_model_type(JOINT_MODEL_TYPE, mp.scale),
-        run_name=f"bt_joint_latent_{mp.scale}_imputation{imputation_run_id}",
-        config={
-            "scale": mp.scale,
-            "imputation_run_id": imputation_run_id,
-            "sigma_w": mp.joint_sigma_w,
-        },
-    )
-    outcome = fit_with_retry(
-        model, mp, seed=mp.sampler.random_seed + JOINT_SEED_OFFSET, label="joint"
-    )
-    fit: PooledFit | None = None
-    draws: PosteriorDraws | None = None
-    if outcome.converged:
-        draws = thin_draws(extract_draws(outcome.idata, design), mp.draws_kept_per_round)
-        reduction = reduce_draws(design, draws, None, mp.replacement_percentile, mp.aggregation)
-        fit = summarise_single(design, reduction, mp.rank_by)
-    summary = _fit_summary(outcome, draws)
-    store.complete_run(conn, run_id, summary)
+def _complete_joint(
+    conn: Any, owns_connection: bool, run_id: int, done: _JointDone
+) -> _JointResult | None:
+    """Complete the comparator's run row, or log its failure (row left incomplete)."""
+    if done.outcome is None or done.summary is None:
+        _log_joint_failure(conn, owns_connection, done.error or "", done.error_type or "")
+        return None
+    store.complete_run(conn, run_id, done.summary)
     if owns_connection:
         conn.commit()
-    return _JointResult(run_id, outcome.converged, fit, summary)
+    return _JointResult(run_id, done.outcome.converged, done.fit, done.summary)
 
 
 def _type_counts(design: ModelDesign, types: dict[int, str | None]) -> dict[str, int]:
@@ -275,40 +436,6 @@ def _type_counts(design: ModelDesign, types: dict[int, str | None]) -> dict[str,
         "battles_included_naval": sum(t == "naval" for t in included),
         "battles_included_aerial": sum(t == "aerial" for t in included),
     }
-
-
-def _try_fit_joint(
-    conn: Any,
-    *,
-    owns_connection: bool,
-    mp: ModelParams,
-    design: ModelDesign,
-    imputation_run_id: int,
-) -> _JointResult | None:
-    """Fit the comparator, degrading to None if it raises.
-
-    Every round has converged by now; losing the whole ranking to an error in
-    a secondary check would be the wrong trade. The failure is logged and the
-    circularity gate reports that the comparison did not run.
-    """
-    try:
-        return _fit_joint(
-            conn,
-            owns_connection=owns_connection,
-            mp=mp,
-            design=design,
-            imputation_run_id=imputation_run_id,
-        )
-    except Exception as exc:
-        logger.error(
-            "model_joint_fit_failed",
-            error=str(exc),
-            error_type=type(exc).__name__,
-            hint="continuing without the circularity comparator",
-        )
-        if owns_connection:
-            conn.rollback()
-        return None
 
 
 def _estimate_rows(design: ModelDesign, fit: PooledFit) -> list[store.SkillEstimateRow]:
@@ -696,7 +823,7 @@ def _run_body(
         n_pairs=mp.prior_pairs,
         seed=mp.prior_seed,
     )
-    results, kept = _fit_rounds(
+    results, kept, joint_fit = _fit_rounds(
         conn,
         owns_connection=owns_connection,
         mp=mp,
@@ -724,14 +851,8 @@ def _run_body(
             design, [r.reduction for r in results if r.reduction is not None], mp.rank_by
         )
         decomposition = assert_decomposition(design, pooled)
-        if mp.joint_latent:
-            joint = _try_fit_joint(
-                conn,
-                owns_connection=owns_connection,
-                mp=mp,
-                design=design,
-                imputation_run_id=imputation_run_id,
-            )
+        # Only a comparator that ran alongside fully converged rounds is used.
+        joint = joint_fit
         assert kept is not None  # the representative round converged with the rest
         gates = run_gates(
             design=design,

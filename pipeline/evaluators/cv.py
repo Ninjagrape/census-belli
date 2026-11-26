@@ -27,6 +27,7 @@ from pipeline.modelers.config import ModelParams
 from pipeline.modelers.load import ImputedRound
 from pipeline.modelers.ordinal import N_LEVELS
 from pipeline.modelers.records import ModelDesign
+from pipeline.parallel import map_ordered
 
 __all__ = [
     "CVArm",
@@ -219,6 +220,7 @@ def _run_fold(
             seed=seed + FOLD_SEED_STRIDE * (fold + 1),
             label=f"cv_fold_{fold}",
             loglik_weight=train_weight(folds, fold),
+            reduce=False,  # prediction reads only each round's draws
         )
         worst, converged = result.worst, result.converged
         if converged:
@@ -286,6 +288,68 @@ def _run_joint_fold(
         fold, int(held_out.size), converged, worst, error, time.perf_counter() - start
     )
     return record, probs
+
+
+@dataclass(frozen=True)
+class _FoldTask:
+    """One fold fit (``arm`` ``imputed`` or ``joint``) as plain, picklable data."""
+
+    arm: str
+    fold: int
+    design: ModelDesign
+    train_x: Sequence[np.ndarray]
+    folds: np.ndarray
+    mp: ModelParams
+    seed: int
+    measured: tuple[np.ndarray, np.ndarray]
+    reimputer: FoldReimputerFn | None
+    x_prior: tuple[np.ndarray, np.ndarray] | None
+
+
+def _fold_task(
+    arm: str,
+    fold: int,
+    design: ModelDesign,
+    train_x: Sequence[np.ndarray],
+    folds: np.ndarray,
+    mp: ModelParams,
+    seed: int,
+    measured: tuple[np.ndarray, np.ndarray],
+    reimputer: FoldReimputerFn | None,
+    x_prior: tuple[np.ndarray, np.ndarray] | None,
+) -> _FoldTask:
+    """Build a task; the joint arm ignores the rounds and reimputer, so they are not shipped."""
+    if arm == "joint":
+        return _FoldTask(arm, fold, design, [], folds, mp, seed, measured, None, None)
+    return _FoldTask(arm, fold, design, train_x, folds, mp, seed, measured, reimputer, x_prior)
+
+
+def _describe_fold_task(task: _FoldTask) -> str:
+    return f"cv {task.arm} fold {task.fold}"
+
+
+def _run_fold_task(
+    task: _FoldTask,
+) -> tuple[FoldRecord, np.ndarray | None, np.ndarray | None]:
+    """Worker entry point. Both fold functions catch their own failures, so a
+    fold that raises comes back as a record with ``error`` set, never as an exception.
+    """
+    if task.arm == "joint":
+        record, probs = _run_joint_fold(
+            task.design, task.folds, task.fold, task.mp, task.seed, task.measured
+        )
+        return record, probs, None
+    return _run_fold(
+        task.design,
+        task.train_x,
+        task.folds,
+        task.fold,
+        task.mp,
+        task.seed,
+        task.measured,
+        task.reimputer,
+        task.x_prior,
+    )
 
 
 def score_predictions(
@@ -458,22 +522,34 @@ def run_cross_validation(
     records: list[FoldRecord] = []
     joint_records: list[FoldRecord] = []
     train_x = list(x_diffs)[: params.cv_rounds]
-    for fold in range(params.held_out_folds):
-        held = folds == fold
-        record, fold_probs, fold_impute = _run_fold(
-            design, train_x, folds, fold, mp, params.seed, measured, reimputer, x_prior
-        )
+    # Fold fits are independent and each sets its own seeds, so they run in
+    # workers; results come back in this order and are filled in here.
+    tasks = [
+        _fold_task(arm, fold, design, train_x, folds, mp, params.seed, measured, reimputer, x_prior)
+        for fold in range(params.held_out_folds)
+        for arm in ("imputed", "joint")
+    ]
+    for task, (record, fold_probs, fold_impute) in zip(
+        tasks,
+        map_ordered(
+            _run_fold_task,
+            tasks,
+            max_workers=params.parallel_fits,
+            describe=_describe_fold_task,
+        ),
+        strict=True,
+    ):
+        held = folds == task.fold
+        if task.arm == "joint":
+            joint_records.append(record)
+            if fold_probs is not None:
+                joint_probs[held] = fold_probs
+            continue
         records.append(record)
         if fold_probs is not None:
             probs[held] = fold_probs
         if fold_impute is not None:
             impute_probs[held] = fold_impute
-        joint_record, joint_fold_probs = _run_joint_fold(
-            design, folds, fold, mp, params.seed, measured
-        )
-        joint_records.append(joint_record)
-        if joint_fold_probs is not None:
-            joint_probs[held] = joint_fold_probs
     obs_mean = measured[0]
     x_measured = obs_mean[design.side_a] - obs_mean[design.side_b]
     bins = params.calibration_bins

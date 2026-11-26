@@ -163,8 +163,12 @@ def test_neutral_estimates_are_stamped_with_their_own_run_id() -> None:
         def __init__(self) -> None:
             self.calls: list[tuple[str, dict[str, object]]] = []
 
-        def execute(self, statement: object, params: dict[str, object]) -> SimpleNamespace:
-            self.calls.append((str(statement), params))
+        def execute(
+            self, statement: object, params: dict[str, object] | list[dict[str, object]]
+        ) -> SimpleNamespace:
+            # The stores batch rows into one executemany; record one call per row.
+            for row in params if isinstance(params, list) else [params]:
+                self.calls.append((str(statement), row))
             return SimpleNamespace(rowcount=0)
 
     _, _, summary = _summary()

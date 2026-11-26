@@ -14,7 +14,7 @@ import structlog
 
 from pipeline.evaluators.compare import rank_comparison
 from pipeline.evaluators.config import EvaluateParams
-from pipeline.evaluators.fit import PooledResult, fit_pooled, repool
+from pipeline.evaluators.fit import FitJob, FitJobResult, PooledResult, repool, run_fit_job
 from pipeline.evaluators.target import PublishedRun, round_x_diffs
 from pipeline.evaluators.variants import (
     NotEvaluableError,
@@ -40,6 +40,7 @@ from pipeline.modelers.load import ImputedRound
 from pipeline.modelers.pool import rank_descending
 from pipeline.modelers.records import DesignParams, ModelDesign, SideInput
 from pipeline.modelers.summarise import PooledFit, resolve_weights
+from pipeline.parallel import map_ordered
 
 __all__ = [
     "RankTable",
@@ -318,6 +319,22 @@ def _counts(design: ModelDesign, extra: Mapping[str, Any] | None = None) -> dict
     return {"n_battles": design.n_battles, "n_generals": design.n_generals, **(extra or {})}
 
 
+@dataclass(frozen=True)
+class _Pending:
+    """A planned refit: the design and counts to finish it with, and the job to run."""
+
+    design: ModelDesign
+    counts: dict[str, Any]
+    job: FitJob
+
+
+class _Deferred:
+    """Marker: a post-hoc variant that needs the baseline fit, so it runs after it."""
+
+
+_DEFERRED = _Deferred()
+
+
 def _fitted(
     label: str,
     design: ModelDesign,
@@ -325,20 +342,18 @@ def _fitted(
     inputs: SensitivityInputs,
     counts: Mapping[str, Any] | None = None,
     **fit_kwargs: Any,
-) -> _Outcome:
-    result = fit_pooled(
+) -> _Pending:
+    """Plan a refit; the fit itself runs later, possibly in a worker process."""
+    job = FitJob(
+        f"sens_{label}",
         design,
         x_diffs,
         inputs.mp,
-        seed=inputs.seed,
-        label=f"sens_{label}",
-        battle_weights=inputs.baseline_battle_weights(),
-        **fit_kwargs,
+        inputs.seed,
+        {"battle_weights": inputs.baseline_battle_weights(), **fit_kwargs},
+        strip=inputs.params.parallel_fits > 1,
     )
-    fit = result.pooled
-    return _Outcome(
-        design, fit, None if fit is None else fit.score, _counts(design, counts), result.worst
-    )
+    return _Pending(design, _counts(design, counts), job)
 
 
 def _refit_sides(
@@ -346,7 +361,7 @@ def _refit_sides(
     sides: Sequence[SideInput],
     counts: Mapping[str, Any],
     inputs: SensitivityInputs,
-) -> _Outcome | None:
+) -> _Outcome | _Pending | None:
     design = build_design(sides, _subset_design_params(inputs))
     if designs_equivalent(inputs.design, design):
         return None
@@ -356,12 +371,12 @@ def _refit_sides(
     return _fitted(spec.name, design, x_diffs, inputs, counts)
 
 
-def _side_transform(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | None:
+def _side_transform(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | _Pending | None:
     sides, counts = apply_side_transform(spec, inputs.sides)
     return _refit_sides(spec, sides, counts, inputs)
 
 
-def _design_params(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | None:
+def _design_params(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | _Pending | None:
     """Rebuild the design from the same sides under changed DesignParams.
 
     The superior_* variants change how superior_partial (and, for
@@ -383,7 +398,7 @@ def _design_params(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | N
     return _fitted(spec.name, design, x_diffs, inputs, counts)
 
 
-def _battle_filter(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | None:
+def _battle_filter(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | _Pending | None:
     if "min_quality" in spec.options:
         sides, counts = apply_battle_filter(
             spec, inputs.sides, battle_quality=inputs.load_quality()
@@ -397,7 +412,7 @@ def _battle_filter(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | N
     return _refit_sides(spec, sides, counts, inputs)
 
 
-def _design_transform(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | None:
+def _design_transform(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | _Pending | None:
     design = collapse_three_level(inputs.design)
     if designs_equivalent(inputs.design, design):
         return None
@@ -418,20 +433,20 @@ def _both_measured_subset(
     return design, by_battle, {"battles_with_both_sides_measured": len(by_battle)}
 
 
-def _x_source(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | None:
+def _x_source(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | _Pending | None:
     design, by_battle, counts = _both_measured_subset(inputs)
     x = np.array([by_battle[int(b)] for b in design.battle_ids])
     return _fitted(spec.name, design, [x], inputs, counts)
 
 
-def _x_source_imputed(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | None:
+def _x_source_imputed(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | _Pending | None:
     """The observed_only battles, fitted on the imputed rounds instead."""
     design, _, counts = _both_measured_subset(inputs)
     x_diffs = round_x_diffs(design, inputs.rounds[: inputs.n_rounds])
     return _fitted(spec.name, design, x_diffs, inputs, counts)
 
 
-def _priors(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | None:
+def _priors(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | _Pending | None:
     priors = prior_overrides(inputs.mp.priors, spec.options)
     if priors == inputs.mp.priors:
         return None
@@ -466,7 +481,7 @@ def _post_hoc(
     return _Outcome(inputs.design, fit, score, _counts(inputs.design), None)
 
 
-def _regime_shift(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | None:
+def _regime_shift(spec: VariantSpec, inputs: SensitivityInputs) -> _Outcome | _Pending | None:
     """Refit with every side's log troops moved along reconcile's ``g_unlabelled``.
 
     Reconcile's shared unlabelled-regime offset ``g_unlabelled`` is its largest
@@ -525,8 +540,8 @@ def _impute_era_bins() -> tuple[tuple[str, int | None], ...]:
 
 
 def _dispatch(
-    spec: VariantSpec, inputs: SensitivityInputs, baseline: PooledResult
-) -> _Outcome | None:
+    spec: VariantSpec, inputs: SensitivityInputs, baseline: PooledResult | None
+) -> _Outcome | _Pending | _Deferred | None:
     if spec.kind == "side_transform":
         return _side_transform(spec, inputs)
     if spec.kind == "battle_filter":
@@ -543,6 +558,8 @@ def _dispatch(
         return _priors(spec, inputs)
     if spec.kind == "regime_shift":
         return _regime_shift(spec, inputs)
+    if baseline is None:
+        return _DEFERRED
     return _post_hoc(spec, inputs, baseline)
 
 
@@ -579,47 +596,114 @@ def _finish(
     )
 
 
-def _run_variant(
-    spec: VariantSpec, inputs: SensitivityInputs, baseline: PooledResult, base: RankTable
-) -> VariantResult:
+@dataclass(frozen=True)
+class _Plan:
+    """A variant after planning, before its fit: a final result, a job, or post-hoc.
+
+    Attributes:
+        spec: The declared variant.
+        seconds: Time spent planning (design rebuilds, lazy loads).
+        final: The finished result for a variant that needs no fit (``no_op``,
+            ``not_evaluable``, ``error``).
+        pending: The refit to run.
+        deferred: A post-hoc variant that runs on the baseline's kept draws.
+    """
+
+    spec: VariantSpec
+    seconds: float
+    final: VariantResult | None = None
+    pending: _Pending | None = None
+    deferred: bool = False
+
+
+def _plan_variant(spec: VariantSpec, inputs: SensitivityInputs) -> _Plan:
+    """Rebuild what the variant refits, in the parent (the loaders may read the database)."""
     start = time.perf_counter()
     try:
-        outcome = _dispatch(spec, inputs, baseline)
+        outcome = _dispatch(spec, inputs, None)
+        seconds = time.perf_counter() - start
         if outcome is None:
-            return VariantResult(spec, STATUS_NO_OP, None, {}, time.perf_counter() - start)
-        return _finish(spec, outcome, inputs, base, time.perf_counter() - start)
+            return _Plan(spec, seconds, final=VariantResult(spec, STATUS_NO_OP, None, {}, seconds))
+        if isinstance(outcome, _Pending):
+            return _Plan(spec, seconds, pending=outcome)
+        return _Plan(spec, seconds, deferred=isinstance(outcome, _Deferred))
     except NotEvaluableError as exc:
         logger.warning("evaluate_variant_not_evaluable", variant=spec.name, reason=str(exc))
-        return VariantResult(spec, STATUS_NOT_EVALUABLE, str(exc), {}, time.perf_counter() - start)
+        seconds = time.perf_counter() - start
+        return _Plan(
+            spec, seconds, final=VariantResult(spec, STATUS_NOT_EVALUABLE, str(exc), {}, seconds)
+        )
     except Exception as exc:
         # One variant raising must not take the other variants with it.
         message = f"{type(exc).__name__}: {exc}"
         logger.error("evaluate_variant_failed", variant=spec.name, error=message)
-        return VariantResult(spec, STATUS_ERROR, message, {}, time.perf_counter() - start)
+        seconds = time.perf_counter() - start
+        return _Plan(spec, seconds, final=VariantResult(spec, STATUS_ERROR, message, {}, seconds))
 
 
-def _fit_baseline(inputs: SensitivityInputs) -> tuple[PooledResult | None, str | None]:
+def _complete_variant(
+    plan: _Plan,
+    fitted: FitJobResult | None,
+    inputs: SensitivityInputs,
+    baseline: PooledResult,
+    base: RankTable,
+) -> VariantResult:
+    """Turn a plan and its fit result into the variant's result."""
+    if plan.final is not None:
+        return plan.final
+    spec = plan.spec
+    start = time.perf_counter()
     try:
-        result = fit_pooled(
-            inputs.design,
-            inputs.x_diffs[: inputs.n_rounds],
-            inputs.mp,
-            seed=inputs.seed,
-            label="sens_baseline",
+        if plan.deferred:
+            outcome = _post_hoc(spec, inputs, baseline)
+            seconds = plan.seconds + time.perf_counter() - start
+            if outcome is None:
+                return VariantResult(spec, STATUS_NO_OP, None, {}, seconds)
+            return _finish(spec, outcome, inputs, base, seconds)
+        assert plan.pending is not None and fitted is not None
+        seconds = plan.seconds + fitted.seconds
+        if fitted.result is None:
+            logger.error("evaluate_variant_failed", variant=spec.name, error=fitted.error)
+            return VariantResult(spec, STATUS_ERROR, fitted.error, {}, seconds)
+        fit = fitted.result.pooled
+        outcome = _Outcome(
+            plan.pending.design,
+            fit,
+            None if fit is None else fit.score,
+            plan.pending.counts,
+            fitted.result.worst,
         )
+        return _finish(spec, outcome, inputs, base, seconds)
     except Exception as exc:
-        error = f"{type(exc).__name__}: {exc}"
-        logger.error("evaluate_baseline_failed", error=error)
-        return None, error
-    if not result.converged:
-        return result, f"baseline refit did not converge: {result.worst}"
-    return result, None
+        message = f"{type(exc).__name__}: {exc}"
+        logger.error("evaluate_variant_failed", variant=spec.name, error=message)
+        return VariantResult(spec, STATUS_ERROR, message, {}, plan.seconds)
 
 
-def _noise_floor(
-    inputs: SensitivityInputs, baseline: PooledResult, base: RankTable
-) -> dict[str, Any]:
-    """Refit the baseline under another seed, on disjoint rounds if enough exist.
+def _baseline_job(inputs: SensitivityInputs) -> FitJob:
+    return FitJob(
+        "sens_baseline",
+        inputs.design,
+        inputs.x_diffs[: inputs.n_rounds],
+        inputs.mp,
+        inputs.seed,
+        {},
+        strip=inputs.params.parallel_fits > 1,
+    )
+
+
+def _baseline_outcome(done: FitJobResult) -> tuple[PooledResult | None, str | None]:
+    """The baseline result and, if it is unusable, why."""
+    if done.result is None:
+        logger.error("evaluate_baseline_failed", error=done.error)
+        return None, done.error
+    if not done.result.converged:
+        return done.result, f"baseline refit did not converge: {done.result.worst}"
+    return done.result, None
+
+
+def _noise_floor_job(inputs: SensitivityInputs) -> tuple[FitJob, dict[str, Any]]:
+    """The baseline under another seed, on disjoint rounds if enough exist.
 
     Variant-versus-baseline gaps are only meaningful against this: it is how
     far two fits of the same model differ by Monte Carlo and round choice alone.
@@ -629,18 +713,26 @@ def _noise_floor(
     x_diffs = inputs.x_diffs[n : 2 * n] if disjoint else inputs.x_diffs[:n]
     rounds_used = list(range(n, 2 * n)) if disjoint else list(range(n))
     meta = {"rounds_used": rounds_used, "disjoint_rounds": disjoint}
-    try:
-        result = fit_pooled(
-            inputs.design,
-            x_diffs,
-            inputs.mp,
-            seed=inputs.seed + NOISE_FLOOR_SEED_OFFSET,
-            label="sens_noise_floor",
-        )
-    except Exception as exc:
-        message = f"{type(exc).__name__}: {exc}"
-        logger.error("evaluate_noise_floor_failed", error=message)
-        return {"status": STATUS_ERROR, "message": message, **meta}
+    job = FitJob(
+        "sens_noise_floor",
+        inputs.design,
+        x_diffs,
+        inputs.mp,
+        inputs.seed + NOISE_FLOOR_SEED_OFFSET,
+        {},
+        strip=inputs.params.parallel_fits > 1,
+    )
+    return job, meta
+
+
+def _noise_floor(
+    done: FitJobResult, meta: dict[str, Any], inputs: SensitivityInputs, base: RankTable
+) -> dict[str, Any]:
+    """Compare the noise-floor refit with the baseline."""
+    if done.result is None:
+        logger.error("evaluate_noise_floor_failed", error=done.error)
+        return {"status": STATUS_ERROR, "message": done.error, **meta}
+    result = done.result
     fit = result.pooled
     if not result.converged or fit is None:
         return {
@@ -661,13 +753,18 @@ def _noise_floor(
     }
 
 
-def _with_imputed_subset(
-    results: list[VariantResult],
-    inputs: SensitivityInputs,
-    baseline: PooledResult,
-    base: RankTable,
+def _companion_spec(observed: VariantSpec) -> VariantSpec:
+    return dataclasses.replace(
+        observed,
+        name=IMPUTED_SUBSET_NAME,
+        description="The observed_only battles fitted on the imputed rounds' x_diff",
+    )
+
+
+def _attach_companion(
+    results: list[VariantResult], companion: VariantResult | None, top_n: int
 ) -> tuple[list[VariantResult], VariantResult | None]:
-    """Run the observed_only companion and compare observed_only against it."""
+    """Compare observed_only against its companion refit, when observed_only is ok."""
     index = next(
         (
             i
@@ -676,15 +773,9 @@ def _with_imputed_subset(
         ),
         None,
     )
-    if index is None:
+    if index is None or companion is None:
         return results, None
     observed = results[index]
-    spec = dataclasses.replace(
-        observed.spec,
-        name=IMPUTED_SUBSET_NAME,
-        description="The observed_only battles fitted on the imputed rounds' x_diff",
-    )
-    companion = _run_variant(spec, inputs, baseline, base)
     if companion.table is None or observed.table is None:
         return results, companion
     versus = _comparisons(
@@ -692,7 +783,7 @@ def _with_imputed_subset(
         companion.table.score,
         companion.table.skill_mean,
         observed.table,
-        inputs.params.top_n,
+        top_n,
     )
     updated = list(results)
     updated[index] = dataclasses.replace(observed, vs_imputed_subset=versus)
@@ -704,6 +795,12 @@ def run_sensitivity(
 ) -> SensitivityResult:
     """Refit the baseline, a noise-floor repeat and every variant, then compare rankings.
 
+    The refits are independent, so they run in ``params.parallel_fits`` worker
+    processes. Everything that reads the database (variant planning, the lazy
+    loaders) happens here in the parent before dispatch, and results are
+    consumed in the sequential order: baseline, variants, the ``observed_only``
+    companion, noise floor.
+
     Args:
         inputs: The shared inputs.
         variants: Parsed variants.
@@ -711,22 +808,56 @@ def run_sensitivity(
     Returns:
         The baseline and one result per variant. A variant that raises is
         reported as ``error``; a baseline that fails to converge makes every
-        variant ``not_converged`` without refitting it. When ``observed_only``
-        is ok, its companion ``observed_only_imputed_subset`` is refitted and
-        ``observed_only`` is also compared against it.
+        variant ``not_converged`` (the variant fits already started are
+        discarded). When ``observed_only`` is ok, its companion
+        ``observed_only_imputed_subset`` is refitted and ``observed_only`` is
+        also compared against it; the companion is fitted alongside the others
+        and discarded if ``observed_only`` is not ok.
     """
-    start = time.perf_counter()
-    baseline, error = _fit_baseline(inputs)
-    seconds = time.perf_counter() - start
-    fit = None if baseline is None else baseline.pooled
-    if baseline is None or fit is None:
-        skipped = [VariantResult(v, STATUS_NOT_CONVERGED, error, {}, 0.0) for v in variants]
-        return SensitivityResult(baseline, error, None, None, skipped, seconds)
-    base = RankTable.of(inputs.design.general_ids, fit.score, fit.skill_mean)
-    logger.info("evaluate_variant_beta_force", variant="baseline", **_beta_force_summary(fit))
-    pub = inputs.published
-    vs_pub = _comparisons(pub.general_ids, pub.score, pub.skill_mean, base, inputs.params.top_n)
-    results = [_run_variant(v, inputs, baseline, base) for v in variants]
-    results, companion = _with_imputed_subset(results, inputs, baseline, base)
-    floor = _noise_floor(inputs, baseline, base)
+    plans = [_plan_variant(v, inputs) for v in variants]
+    observed_plan = next((p for p in plans if p.spec.name == OBSERVED_ONLY_NAME), None)
+    companion_plan = (
+        None
+        if observed_plan is None or observed_plan.pending is None
+        else _plan_variant(_companion_spec(observed_plan.spec), inputs)
+    )
+    noise_job, noise_meta = _noise_floor_job(inputs)
+    jobs = [_baseline_job(inputs)]
+    jobs += [p.pending.job for p in plans if p.pending is not None]
+    if companion_plan is not None and companion_plan.pending is not None:
+        jobs.append(companion_plan.pending.job)
+    jobs.append(noise_job)
+
+    stream = map_ordered(
+        run_fit_job,
+        jobs,
+        max_workers=inputs.params.parallel_fits,
+        describe=lambda job: job.label,
+    )
+    try:
+        baseline_done = next(stream)
+        baseline, error = _baseline_outcome(baseline_done)
+        seconds = baseline_done.seconds
+        fit = None if baseline is None else baseline.pooled
+        if baseline is None or fit is None:
+            skipped = [VariantResult(v, STATUS_NOT_CONVERGED, error, {}, 0.0) for v in variants]
+            return SensitivityResult(baseline, error, None, None, skipped, seconds)
+        base = RankTable.of(inputs.design.general_ids, fit.score, fit.skill_mean)
+        logger.info("evaluate_variant_beta_force", variant="baseline", **_beta_force_summary(fit))
+        pub = inputs.published
+        vs_pub = _comparisons(pub.general_ids, pub.score, pub.skill_mean, base, inputs.params.top_n)
+        results = [
+            _complete_variant(
+                p, next(stream) if p.pending is not None else None, inputs, baseline, base
+            )
+            for p in plans
+        ]
+        companion: VariantResult | None = None
+        if companion_plan is not None:
+            fitted = next(stream) if companion_plan.pending is not None else None
+            companion = _complete_variant(companion_plan, fitted, inputs, baseline, base)
+        results, companion = _attach_companion(results, companion, inputs.params.top_n)
+        floor = _noise_floor(next(stream), noise_meta, inputs, base)
+    finally:
+        stream.close()
     return SensitivityResult(baseline, None, base, vs_pub, results, seconds, floor, companion)

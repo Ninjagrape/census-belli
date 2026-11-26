@@ -48,14 +48,17 @@ def test_cli_override_form_parses_true() -> None:
 
 def test_kwargs_unchanged_when_off() -> None:
     kwargs = build_sample_kwargs(SamplerSettings())
-    assert "nuts_sampler_kwargs" not in kwargs
+    assert kwargs["nuts_sampler_kwargs"] == {"save_warmup": False}
     assert kwargs["nuts_sampler"] == "nutpie"
     assert kwargs["target_accept"] == 0.9
 
 
 def test_kwargs_carry_low_rank_with_nutpie() -> None:
     kwargs = build_sample_kwargs(SamplerSettings(low_rank_mass_matrix=True))
-    assert kwargs["nuts_sampler_kwargs"] == {"adaptation": "low_rank"}
+    assert kwargs["nuts_sampler_kwargs"] == {
+        "save_warmup": False,
+        "adaptation": "low_rank",
+    }
     assert kwargs["target_accept"] == 0.9
 
 

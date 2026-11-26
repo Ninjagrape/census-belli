@@ -111,7 +111,11 @@ params:
   mcmc_tune: 4000
   mcmc_target_accept: 0.99            # P1: 0.9 gave 15-37 divergences, 0.97 gave 12-53 on bound-heavy corpora (write_max_divergences is 0)
   mcmc_low_rank_mass_matrix: false    # nutpie low-rank adaptation for correlated global directions; corpus3 run 3 had worst ESS on corpus_level
-  mcmc_cores: 1                       # >1 respawns the interpreter under pytest on Windows
+  mcmc_cores: 1                       # nutpie ignores this; chains run on min(chains, cpu) threads. Set nuts_sampler_kwargs cores to control threads
+  # Concurrent fits (worker processes). The two troop fits (published, neutral) are the
+  # big ones: ~3 GB trace each, ~5,500 s, so 2 is the RAM-safe default on 24 GB with
+  # 4 chains each (8 threads); casualties (~1,900 s) takes the first free slot. 1 = sequential.
+  parallel_fits: 2
   random_seed: 20260923               # a re-run must reproduce, not merely converge
   # PyTensor needs g++ to compile its C backend and falls back to Python
   # without one, which puts this model out of reach on a machine with no

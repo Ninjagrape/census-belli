@@ -57,17 +57,32 @@ def convergence(idata: az.InferenceData) -> dict[str, Any]:
         ``{"max_rhat", "min_ess_bulk", "divergences"}``, with None for a
         metric with no finite value (a single-chain fit has no rhat).
     """
+    return convergence_details(idata)[0]
+
+
+def convergence_details(idata: az.InferenceData) -> tuple[dict[str, Any], Any, Any]:
+    """:func:`convergence`, plus the per-variable rhat and bulk ESS it was built from.
+
+    Args:
+        idata: The fit's posterior and sample stats.
+
+    Returns:
+        ``(roll_up, rhat_dataset, ess_dataset)``, so a caller that also needs
+        a per-variable figure need not run the diagnostics a second time.
+    """
     import arviz as az  # noqa: PLC0415 - deliberately deferred, as in reconcile
 
     max_rhat = -math.inf
-    for data_array in az.rhat(idata).data_vars.values():
+    rhat_ds = az.rhat(idata)
+    for data_array in rhat_ds.data_vars.values():
         values = np.asarray(data_array.values, dtype=float).ravel()
         values = values[~np.isnan(values)]
         if values.size:
             max_rhat = max(max_rhat, float(values.max()))
 
     min_ess = math.inf
-    for data_array in az.ess(idata, method="bulk").data_vars.values():
+    ess_ds = az.ess(idata, method="bulk")
+    for data_array in ess_ds.data_vars.values():
         values = np.asarray(data_array.values, dtype=float).ravel()
         values = values[~np.isnan(values)]
         if values.size:
@@ -77,11 +92,12 @@ def convergence(idata: az.InferenceData) -> dict[str, Any]:
     if "sample_stats" in idata.groups() and "diverging" in idata.sample_stats:
         divergences = int(np.asarray(idata.sample_stats["diverging"].values).sum())
 
-    return {
+    roll_up = {
         "max_rhat": _finite(max_rhat),
         "min_ess_bulk": _finite(min_ess),
         "divergences": divergences,
     }
+    return roll_up, rhat_ds, ess_ds
 
 
 def is_converged(

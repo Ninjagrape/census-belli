@@ -23,7 +23,7 @@ No connection is committed or rolled back: every statement here is a SELECT.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -151,6 +151,21 @@ def _prepare(conn: Any, mp: ModelParams, ctx: StageContext) -> _Prepared | None:
         round_x_diffs(design, rounds),
         measured_log_troops(conn, design),
     )
+
+
+def _memoised(load: Callable[[], NeutralDraws]) -> Callable[[], NeutralDraws]:
+    """Load once per stage run: every g_unlabelled variant reads the same frozen file.
+
+    A failure is not cached, so each variant still reports its own error.
+    """
+    cache: list[NeutralDraws] = []
+
+    def loader() -> NeutralDraws:
+        if not cache:
+            cache.append(load())
+        return cache[0]
+
+    return loader
 
 
 def _load_neutral(conn: Any, reconcile_root: Path) -> NeutralDraws:
@@ -303,7 +318,7 @@ def build_sensitivity_inputs(
         prep.measured,
         lambda: load_battle_quality(conn),
         prep.published,
-        lambda: _load_neutral(conn, Path(params.reconcile_root)),
+        _memoised(lambda: _load_neutral(conn, Path(params.reconcile_root))),
         lambda: read_imputed_side_ids(
             Path(mp.imputed_root),
             mp.scale,
