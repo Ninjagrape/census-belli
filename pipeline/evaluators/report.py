@@ -253,10 +253,14 @@ def build_gates(
 
 
 def _arm_section(
-    arm_folds: Sequence[FoldRecord], metrics: Mapping[str, Any], baselines: Any
+    arm_folds: Sequence[FoldRecord],
+    metrics: Mapping[str, Any],
+    baselines: Any,
+    heldout_prior: str = "plain",
 ) -> dict[str, Any]:
     return {
         **metrics,
+        "heldout_prior": heldout_prior,
         "baselines": baselines,
         "folds": [
             {
@@ -266,6 +270,7 @@ def _arm_section(
                 "worst": f.worst,
                 "error": f.error,
                 "seconds": f.seconds,
+                "reimpute": f.reimpute,
             }
             for f in arm_folds
         ],
@@ -273,10 +278,20 @@ def _arm_section(
 
 
 def _cv_section(cv: CVResult) -> dict[str, Any]:
-    return {
+    section: dict[str, Any] = {
         "imputed": _arm_section(cv.folds, cv.metrics, cv.baselines),
-        "joint": _arm_section(cv.joint.folds, cv.joint.metrics, cv.joint.baselines),
+        "joint": _arm_section(
+            cv.joint.folds, cv.joint.metrics, cv.joint.baselines, cv.joint.heldout_prior
+        ),
+        "leak_affected": cv.leak_affected,
+        "common": cv.common,
     }
+    if cv.impute_prior is not None:
+        arm = cv.impute_prior
+        section["imputed_impute_prior"] = _arm_section(
+            arm.folds, arm.metrics, arm.baselines, arm.heldout_prior
+        )
+    return section
 
 
 def build_report(

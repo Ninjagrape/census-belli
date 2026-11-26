@@ -17,6 +17,7 @@ __all__ = [
     "heldout_x_diff_draws",
     "log_score",
     "predict_category_probs",
+    "prior_x_diff_draws",
     "ranked_probability_score",
     "wilson_interval",
 ]
@@ -51,7 +52,24 @@ def heldout_x_diff_draws(
         Array of shape ``(n_draws, n_battles)``.
     """
     mu, sd = joint_x_diff_prior(design, obs_mean, obs_sd, sigma_w)
-    return np.asarray(mu + sd * rng.standard_normal((n_draws, design.n_battles)))
+    return prior_x_diff_draws(mu, sd, n_draws, rng)
+
+
+def prior_x_diff_draws(
+    mu: np.ndarray, sd: np.ndarray, n_draws: int, rng: np.random.Generator
+) -> np.ndarray:
+    """Draw ``x_A - x_B`` from a normal prior with per-battle moments.
+
+    Args:
+        mu: Prior mean per battle.
+        sd: Prior sd per battle.
+        n_draws: Number of draws.
+        rng: Random generator.
+
+    Returns:
+        Array of shape ``(n_draws, n_battles)``.
+    """
+    return np.asarray(mu + sd * rng.standard_normal((n_draws, mu.shape[0])))
 
 
 def predict_category_probs(

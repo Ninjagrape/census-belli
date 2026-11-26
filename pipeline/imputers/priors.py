@@ -18,6 +18,7 @@ from pipeline.paths import data_path
 
 __all__ = [
     "DEFAULT_PRIORS_PATH",
+    "OUTCOME_CONDITIONING",
     "UNDATED",
     "EraPrior",
     "ImputeParams",
@@ -29,6 +30,7 @@ __all__ = [
 logger = structlog.get_logger()
 
 DEFAULT_PRIORS_PATH: Final[Path] = Path("config/imputation_priors.yaml")
+OUTCOME_CONDITIONING: Final[tuple[str, ...]] = ("covariate", "substantive")
 UNDATED: Final[str] = "undated"
 
 
@@ -96,6 +98,20 @@ class ImputeParams:
     )
     draws_path: str | None = None
     propagate_shared_error: bool = True
+    # 'covariate': outcome is a covariate (beta_out) of the imputation model, as
+    # before. 'substantive': beta_out is dropped and each battle's draw is
+    # accepted against the outcome model (SMC-FCS, handover-log 44 18.10/18.11).
+    outcome_conditioning: str = "substantive"
+    smc_max_tries: int = 2000
+    smc_batch: int = 64
+    # Covariate-only draws behind each battle's x_diff moments for the outcome-model fit.
+    smc_covariate_draws: int = 200
+    # Corpus gate: warn when more than this share of battles ever hit the try cap.
+    smc_cap_hit_battle_limit: float = 0.01
+    # The model stage's config file and overrides, so the outcome-model fit uses its priors,
+    # design thresholds and sampler. Mirror agents/model.yaml params here if they differ.
+    model_config: str = "config/model_default.yaml"
+    model_overrides: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_params(cls, params: dict[str, Any]) -> ImputeParams:
@@ -123,6 +139,12 @@ class ImputeParams:
         if scale not in ("neutral", "published"):
             raise ValueError(f"params.scale must be 'neutral' or 'published', got {scale!r}")
         draws_path = params.get("draws_path")
+        conditioning = str(params.get("outcome_conditioning", d.outcome_conditioning))
+        if conditioning not in OUTCOME_CONDITIONING:
+            raise ValueError(
+                f"params.outcome_conditioning must be one of {OUTCOME_CONDITIONING}, "
+                f"got {conditioning!r}"
+            )
         return cls(
             scale=scale,
             n_imputations=int(params.get("n_imputations", d.n_imputations)),
@@ -155,6 +177,15 @@ class ImputeParams:
             propagate_shared_error=bool(
                 params.get("propagate_shared_error", d.propagate_shared_error)
             ),
+            outcome_conditioning=conditioning,
+            smc_max_tries=int(params.get("smc_max_tries", d.smc_max_tries)),
+            smc_batch=int(params.get("smc_batch", d.smc_batch)),
+            smc_covariate_draws=int(params.get("smc_covariate_draws", d.smc_covariate_draws)),
+            smc_cap_hit_battle_limit=float(
+                params.get("smc_cap_hit_battle_limit", d.smc_cap_hit_battle_limit)
+            ),
+            model_config=str(params.get("model_config", d.model_config)),
+            model_overrides=dict(params.get("model_overrides") or {}),
         )
 
 

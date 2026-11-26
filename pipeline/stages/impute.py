@@ -34,7 +34,7 @@ incomplete run.
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -43,12 +43,18 @@ import numpy as np
 import structlog
 
 from pipeline.db import get_connection
-from pipeline.imputers.conditional import RoundSet, draw_rounds, extract_posterior
+from pipeline.imputers.conditional import (
+    PosteriorSamples,
+    RoundSet,
+    draw_rounds,
+    extract_posterior,
+)
 from pipeline.imputers.design import ImputeDesign, build_design
 from pipeline.imputers.gates import GateResult, require_pair_reference, run_gates
 from pipeline.imputers.likelihood import (
     LikelihoodStats,
     NeutralDraws,
+    SharedError,
     likelihoods_from_draws,
     likelihoods_from_published,
     load_neutral_draws,
@@ -65,6 +71,9 @@ from pipeline.imputers.model import build_model
 from pipeline.imputers.outputs import config_hash, write_gate_report, write_rounds
 from pipeline.imputers.priors import ImputeParams, ImputePriors, load_priors
 from pipeline.imputers.records import BattleLikelihood, ImputeCounts, SideRow
+from pipeline.imputers.refit_inputs import REFIT_INPUTS_NAME, RefitInputs, save_refit_inputs
+from pipeline.imputers.smc import SmcPlan, build_smc_plan
+from pipeline.imputers.smc_theta import fit_outcome_model
 from pipeline.imputers.store import retire_kept_sides, write_imputed_log
 from pipeline.imputers.summarise import (
     build_diagnostics,
@@ -72,6 +81,16 @@ from pipeline.imputers.summarise import (
     is_converged,
     summarise_imputed,
 )
+from pipeline.modelers.config import (
+    CONFIG_KEY,
+    ModelParams,
+    load_model_params,
+    model_params_digest,
+    model_priors_digest,
+)
+from pipeline.modelers.load import load_side_inputs
+from pipeline.modelers.load import subset_sides as subset_side_inputs
+from pipeline.modelers.records import SideInput
 from pipeline.reconcilers import store as run_store
 from pipeline.reconcilers.model import SamplerSettings, sample
 from pipeline.reconcilers.neutral import neutral_draws_path
@@ -84,6 +103,77 @@ logger = structlog.get_logger()
 # Read by the orchestrator: this stage commits its own run row before sampling
 # so a failed fit stays inspectable, which needs a connection it controls.
 OWNS_DB_CONNECTION = True
+
+
+@dataclass(frozen=True)
+class _SmcInputs:
+    """What the outcome-model fit needs beyond the impute design."""
+
+    side_inputs: list[SideInput]
+    model_params: ModelParams
+
+
+def _prepare_smc(
+    ip: ImputeParams,
+    design: ImputeDesign,
+    post: PosteriorSamples,
+    shared: SharedError | None,
+    inputs: _SmcInputs,
+    diagnostics: dict[str, Any],
+) -> tuple[SmcPlan, RefitInputs] | None:
+    """Fit the outcome model and join it to the impute design.
+
+    Returns:
+        The plan and the inputs cross-validation needs to redraw rounds per
+        fold, or None if the outcome model did not converge, in which case
+        ``diagnostics['smc']`` says so and the caller writes nothing.
+    """
+    fit = fit_outcome_model(
+        design,
+        post,
+        shared,
+        inputs.side_inputs,
+        inputs.model_params,
+        n_covariate_draws=ip.smc_covariate_draws,
+        seed=ip.random_seed,
+        mnar_delta=ip.mnar_delta,
+    )
+    if fit is None:
+        diagnostics["smc"] = {"outcome_model_converged": False}
+        return None
+    plan = build_smc_plan(
+        design,
+        fit.design,
+        fit.outcome,
+        n_rounds=ip.n_imputations,
+        seed=ip.random_seed,
+        max_tries=ip.smc_max_tries,
+        batch=ip.smc_batch,
+        params_digest=model_params_digest(inputs.model_params),
+        priors_digest=model_priors_digest(inputs.model_params),
+    )
+    diagnostics["smc"] = {
+        "outcome_model_converged": True,
+        "outcome_model_worst": fit.worst,
+        "battles_in_model_design": fit.design.n_battles,
+        "battles_in_plan": len(plan.battles),
+        "design_hash": plan.design_hash,
+        "covariate_draws": ip.smc_covariate_draws,
+    }
+    refit = RefitInputs(
+        impute_design=design,
+        post=post,
+        shared=shared,
+        model_design=fit.design,
+        x_mu=fit.x_mu,
+        x_sd=fit.x_sd,
+        design_hash=plan.design_hash,
+        seed=ip.random_seed,
+        mnar_delta=ip.mnar_delta,
+        max_tries=ip.smc_max_tries,
+        batch=ip.smc_batch,
+    )
+    return plan, refit
 
 
 def _build_likelihoods(
@@ -224,6 +314,7 @@ def _fit_and_write(
     config_digest: str,
     counts: ImputeCounts,
     likelihood_stats: LikelihoodStats,
+    smc_inputs: _SmcInputs | None = None,
 ) -> dict[str, Any]:
     """Sample the model, then write the rounds if the fit converged.
 
@@ -236,6 +327,8 @@ def _fit_and_write(
         config_digest: Hash of the run configuration, for the manifests.
         counts: Counters to update.
         likelihood_stats: From the likelihood build; supplies the shared-error fit.
+        smc_inputs: The outcome-model inputs when ``outcome_conditioning`` is
+            ``substantive``, else None.
 
     Returns:
         The ``model_runs.diagnostics`` payload.
@@ -297,14 +390,43 @@ def _fit_and_write(
         )
         return diagnostics
 
+    post = extract_posterior(idata, design)
+    plan: SmcPlan | None = None
+    refit: RefitInputs | None = None
+    if smc_inputs is not None:
+        prepared = _prepare_smc(ip, design, post, shared, smc_inputs, diagnostics)
+        if prepared is not None:
+            plan, refit = prepared
+        if plan is None:
+            diagnostics["written"] = False
+            write_gate_report(
+                root,
+                scale=ip.scale,
+                run_id=run_id,
+                written=False,
+                gates=[],
+                shared_error=shared_error_summary(shared, reason),
+                missing_by_cause=_missing_by_cause(counts),
+                smc=diagnostics["smc"],
+            )
+            return diagnostics
     rounds = draw_rounds(
         design,
-        extract_posterior(idata, design),
+        post,
         n_rounds=ip.n_imputations,
         seed=ip.random_seed,
         mnar_delta=ip.mnar_delta,
         shared=shared,
+        smc=plan,
     )
+    if plan is not None and rounds.smc_stats is not None:
+        diagnostics["smc"].update(rounds.smc_stats.summary(len(plan.battles)))
+        if diagnostics["smc"]["cap_hit_battle_rate"] > ip.smc_cap_hit_battle_limit:
+            logger.warning(
+                "impute_smc_cap_hit_rate_high",
+                rate=diagnostics["smc"]["cap_hit_battle_rate"],
+                limit=ip.smc_cap_hit_battle_limit,
+            )
     reference_slope = run_store.reconcile_within_battle_slope(
         conn, reconcile_run_id, neutral=ip.scale == "neutral"
     )
@@ -314,6 +436,10 @@ def _fit_and_write(
         reconcile_run_id=reconcile_run_id,
     )
     kept_side_ids = [int(side_id) for side_id in design.side_ids[design.observed_rows]]
+    # Written before the rounds so their manifests can record its hash.
+    refit_sha = (
+        None if refit is None else save_refit_inputs(root / ip.scale / REFIT_INPUTS_NAME, refit)
+    )
     write_rounds(
         root,
         scale=ip.scale,
@@ -323,6 +449,12 @@ def _fit_and_write(
         seed=ip.random_seed,
         reconcile_run_id=reconcile_run_id,
         config_digest=config_digest,
+        smc_design_hash=None if plan is None else plan.design_hash,
+        smc_outcome_digest=None if plan is None else plan.outcome_digest,
+        smc_params_digest=None if plan is None else plan.params_digest,
+        smc_priors_digest=None if plan is None else plan.priors_digest,
+        refit_file=None if refit is None else REFIT_INPUTS_NAME,
+        refit_sha256=refit_sha,
     )
     if ip.scale == "neutral":
         counts.log_rows_retired = retire_kept_sides(conn, kept_side_ids, scale=ip.scale)
@@ -341,6 +473,7 @@ def _fit_and_write(
         gates=gates,
         shared_error=shared_error_summary(shared, reason, rounds.theta_index),
         missing_by_cause=_missing_by_cause(counts),
+        smc=diagnostics.get("smc"),
     )
     counts.sides_imputed = int(rounds.is_imputed.sum())
     return diagnostics
@@ -422,7 +555,7 @@ def _run_body(
         return
 
     likelihoods, reconcile_run_id, likelihood_stats = _build_likelihoods(conn, ip, sides, counts)
-    design = build_design(sides, likelihoods, priors)
+    design = build_design(sides, likelihoods, priors, ip.outcome_conditioning)
     counts.sides_observed = design.n_observed
     if design.n_observed == 0:
         logger.warning("impute_no_observed_sides", hint="nothing to condition on; writing nothing")
@@ -441,6 +574,12 @@ def _run_body(
         },
         "reconcile_run_id": reconcile_run_id,
     }
+    smc_inputs: _SmcInputs | None = None
+    if ip.outcome_conditioning == "substantive":
+        smc_inputs = _SmcInputs(
+            side_inputs=subset_side_inputs(load_side_inputs(conn), ctx.limit),
+            model_params=load_model_params({**ip.model_overrides, CONFIG_KEY: ip.model_config}),
+        )
     started = datetime.now(UTC)
     run_id = run_store.start_model_run(
         conn,
@@ -462,6 +601,7 @@ def _run_body(
         config_digest=config_hash(config_payload),
         counts=counts,
         likelihood_stats=likelihood_stats,
+        smc_inputs=smc_inputs,
     )
     run_store.complete_model_run(conn, run_id, diagnostics)
     if owns_connection:

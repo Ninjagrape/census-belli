@@ -90,6 +90,8 @@ and counted in ``outcomes_unrecognised``.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -118,9 +120,11 @@ __all__ = [
     "OUTCOME_LEVEL",
     "build_design",
     "camp_measurements",
+    "outcome_digest",
     "outcome_interval",
     "score_of_interval",
     "side_log_troops",
+    "structural_hash",
     "x_difference",
 ]
 
@@ -732,6 +736,58 @@ def _assemble(
         war_id=np.array([r.war_id for r in rows], dtype=np.int64),
         counts=counts,
     )
+
+
+def structural_hash(design: ModelDesign) -> str:
+    """A hash of what fixes the model's parameter layout, not of any value in it.
+
+    Covers the battle ids, each battle's side ids (a camp's members included),
+    the credited general ids and the latent side ids. The impute stage's
+    outcome-model fit and the model stage each build a design; rounds drawn
+    against a different structure would condition on the wrong battles and
+    parameters, so the model stage compares this hash. Camp credit weights,
+    defender flags and outcomes are deliberately left out: the first depend on
+    the imputed troops the rounds themselves carry.
+
+    Args:
+        design: The design.
+
+    Returns:
+        A 32-character hex digest.
+    """
+    payload = {
+        "battle_ids": [int(b) for b in design.battle_ids],
+        "side_ids": [int(s) for s in design.side_ids],
+        "side_members": [[int(m) for m in members] for members in design.side_members],
+        "general_ids": [int(g) for g in design.general_ids],
+        "latent_side_ids": [int(design.side_ids[i]) for i in design.latent_sides],
+    }
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
+
+
+def outcome_digest(design: ModelDesign) -> str:
+    """A hash of each battle's outcome bounds and force group.
+
+    The rounds of an outcome-conditioned impute run were accepted against
+    these; a model design that reads other outcomes (a changed classify run, a
+    different water/air threshold) is a mismatch the structural hash does not
+    see, because it covers ids only.
+
+    Args:
+        design: The design.
+
+    Returns:
+        A 32-character hex digest.
+    """
+    payload = [
+        [int(b), int(lo), int(hi), int(g)]
+        for b, lo, hi, g in zip(
+            design.battle_ids, design.k_lo, design.k_hi, design.force_group, strict=True
+        )
+    ]
+    text = json.dumps(payload, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
 
 
 def side_log_troops(design: ModelDesign, log_troops: Mapping[int, float]) -> np.ndarray:

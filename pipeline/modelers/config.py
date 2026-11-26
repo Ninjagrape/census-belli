@@ -8,8 +8,10 @@ sensitivity run changes one number without copying the file.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -21,7 +23,14 @@ from pipeline.modelers.records import DesignParams
 from pipeline.paths import data_path
 from pipeline.reconcilers.model import SamplerSettings
 
-__all__ = ["DEFAULT_CONFIG_PATH", "GateParams", "ModelParams", "load_model_params"]
+__all__ = [
+    "DEFAULT_CONFIG_PATH",
+    "GateParams",
+    "ModelParams",
+    "load_model_params",
+    "model_params_digest",
+    "model_priors_digest",
+]
 
 DEFAULT_CONFIG_PATH: Final[Path] = Path("config/model_default.yaml")
 RANK_BY_CHOICES: Final[tuple[str, ...]] = ("total_war", "skill_mean")
@@ -240,3 +249,42 @@ def load_model_params(spec_params: Mapping[str, Any]) -> ModelParams:
     loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     overrides = {k: v for k, v in spec_params.items() if k != CONFIG_KEY}
     return ModelParams.from_mapping(_merge(dict(loaded), overrides))
+
+
+def model_params_digest(mp: ModelParams) -> str:
+    """A hash of the priors and sampler config an outcome-model fit depends on.
+
+    The impute stage's outcome-model fit and the model stage use the same
+    ``ModelParams``; rounds fitted under other priors or sampler settings are
+    conditioned on a different theta than the model stage would estimate. The
+    seed is left out: it changes draws, not the target.
+
+    Args:
+        mp: The parameters.
+
+    Returns:
+        A 32-character hex digest.
+    """
+    sampler = asdict(mp.sampler)
+    sampler.pop("random_seed", None)
+    payload = {"priors": asdict(mp.priors), "sampler": sampler}
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
+
+
+def model_priors_digest(mp: ModelParams) -> str:
+    """A hash of the model priors alone, without the sampler config.
+
+    :func:`model_params_digest` mixes priors and sampler into one hash, so a
+    mismatch cannot say which changed. A per-fold outcome-model fit that uses
+    other priors than the rounds' fit targets a different theta; sampler
+    settings only change the draws. This digest separates the two.
+
+    Args:
+        mp: The parameters.
+
+    Returns:
+        A 32-character hex digest.
+    """
+    text = json.dumps(asdict(mp.priors), sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]

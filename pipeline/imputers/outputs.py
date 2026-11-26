@@ -59,6 +59,12 @@ def write_rounds(
     seed: int,
     reconcile_run_id: int | None,
     config_digest: str,
+    smc_design_hash: str | None = None,
+    smc_outcome_digest: str | None = None,
+    smc_params_digest: str | None = None,
+    smc_priors_digest: str | None = None,
+    refit_file: str | None = None,
+    refit_sha256: str | None = None,
 ) -> list[Path]:
     """Write one directory per imputation round.
 
@@ -74,6 +80,18 @@ def write_rounds(
         seed: Base seed used for the conditional draws.
         reconcile_run_id: The reconcile run behind the likelihood.
         config_digest: From :func:`config_hash`.
+        smc_design_hash: The model design's structural hash when the rounds were
+            conditioned on the outcome model (``substantive``), else None. The
+            model stage refuses substantive rounds whose hash is not its own.
+        smc_outcome_digest: Digest of the model design's outcome bounds and
+            force groups; the model stage warns if its own differs.
+        smc_params_digest: Digest of the priors and sampler config of the
+            outcome-model fit; the model stage warns if its own differs.
+        smc_priors_digest: Digest of the priors alone, so a mismatch can be told
+            from a sampler-only change; evaluate warns if its own differs.
+        refit_file: Name, beside the rounds, of the per-fold re-imputation
+            inputs (substantive only); evaluate reads it.
+        refit_sha256: That file's sha256, checked before it is read.
 
     Returns:
         The round directories written.
@@ -115,6 +133,16 @@ def write_rounds(
             "n_imputed": int(rounds.is_imputed.sum()),
             "shared_error_propagated": rounds.theta_index is not None,
             "theta_draw_index": None if rounds.theta_index is None else rounds.theta_index[n],
+            "outcome_conditioning": "covariate" if smc_design_hash is None else "substantive",
+            "design_hash": smc_design_hash,
+            "outcome_digest": smc_outcome_digest,
+            "params_digest": smc_params_digest,
+            "priors_digest": smc_priors_digest,
+            "refit_file": refit_file,
+            "refit_sha256": refit_sha256,
+            "smc_theta_draw_index": (
+                None if rounds.smc_theta_index is None else rounds.smc_theta_index[n]
+            ),
         }
         (directory / "manifest.json").write_text(
             json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
@@ -132,6 +160,7 @@ def write_gate_report(
     gates: Sequence[GateResult],
     shared_error: dict[str, object] | None = None,
     missing_by_cause: dict[str, int] | None = None,
+    smc: dict[str, object] | None = None,
 ) -> Path:
     """Write the gate report under the scale directory.
 
@@ -145,6 +174,7 @@ def write_gate_report(
         shared_error: From ``shared_error_summary``: whether the shared
             reconcile error was propagated, with the diagnostics.
         missing_by_cause: Sides without a likelihood, by cause.
+        smc: Outcome-conditioned imputation summary (acceptance counters, cap hits).
 
     Returns:
         The scale-level report path.
@@ -159,6 +189,8 @@ def write_gate_report(
         report["shared_error"] = shared_error
     if missing_by_cause is not None:
         report["missing_by_cause"] = missing_by_cause
+    if smc is not None:
+        report["smc"] = smc
     text = json.dumps(report, indent=2, sort_keys=True, default=_json_default)
     scale_dir = root / scale
     scale_dir.mkdir(parents=True, exist_ok=True)

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from pipeline.imputers.priors import ImputePriors, era_of_year
+from pipeline.imputers.priors import OUTCOME_CONDITIONING, ImputePriors, era_of_year
 from pipeline.imputers.records import UNKNOWN, BattleLikelihood, SideRow
 
 __all__ = [
@@ -135,6 +135,9 @@ class ImputeDesign:
         groups: Observed sides batched by count.
         mnar: Per row, whether the side's troop row is classified mnar.
         hyper: Hyperparameter scales.
+        outcome_conditioning: ``'covariate'`` (outcome is a covariate of the
+            imputation model, ``beta_out``) or ``'substantive'`` (it is not; the
+            outcome model enters through the acceptance step instead).
     """
 
     side_ids: np.ndarray
@@ -153,6 +156,12 @@ class ImputeDesign:
     groups: tuple[ObservedGroup, ...]
     mnar: np.ndarray
     hyper: dict[str, float]
+    outcome_conditioning: str = "covariate"
+
+    @property
+    def outcome_active(self) -> bool:
+        """Whether ``beta_out`` is in the model: a covariate-mode run with two or more levels."""
+        return self.outcome_conditioning == "covariate" and self.outcome.is_active
 
     @property
     def n_sides(self) -> int:
@@ -232,6 +241,7 @@ def build_design(
     sides: Sequence[SideRow],
     likelihoods: Sequence[BattleLikelihood],
     priors: ImputePriors,
+    outcome_conditioning: str = "covariate",
 ) -> ImputeDesign:
     """Align the sides, covariates and likelihoods into model arrays.
 
@@ -239,13 +249,21 @@ def build_design(
         sides: Every in-scope side, in a stable order.
         likelihoods: One entry per battle that has observed sides.
         priors: Era bins and hyperparameter scales.
+        outcome_conditioning: ``'covariate'`` or ``'substantive'``; see
+            :class:`ImputeDesign`.
 
     Returns:
         The design.
 
     Raises:
-        ValueError: If a likelihood names a side that is not in ``sides``.
+        ValueError: If a likelihood names a side that is not in ``sides``, or
+            ``outcome_conditioning`` is not one of the two spellings.
     """
+    if outcome_conditioning not in OUTCOME_CONDITIONING:
+        raise ValueError(
+            f"outcome_conditioning must be one of {OUTCOME_CONDITIONING}, "
+            f"got {outcome_conditioning!r}"
+        )
     row_of_side = {s.side_id: i for i, s in enumerate(sides)}
     observed_mask = np.zeros(len(sides), dtype=bool)
     for lik in likelihoods:
@@ -328,4 +346,5 @@ def build_design(
         groups=tuple(groups),
         mnar=np.array([s.mnar for s in sides], dtype=bool),
         hyper=dict(hyper),
+        outcome_conditioning=outcome_conditioning,
     )

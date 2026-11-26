@@ -123,4 +123,5 @@ markers = [
     # Deselected rather than skipped in CI: the test job fails the build on any
     # skip, because a green run full of skips is what hid two schema bugs.
     "model: fits a real MCMC model; minutes, not seconds, and needs pymc",
+    "slow: several minutes even among the model tests (full outcome-model and per-round fits)",
 ]

@@ -76,7 +76,7 @@ def test_evaluate_builds_sensitivity_inputs_through_the_helper(
 
     monkeypatch.setattr(evaluate_module, "run_cross_validation", lambda *a, **k: object())
     monkeypatch.setattr(evaluate_module, "build_sensitivity_inputs", fake_build)
-    prep = SimpleNamespace(design=object(), published=object(), x_diffs=[], measured=())
+    prep = SimpleNamespace(design=object(), published=object(), x_diffs=[], measured=(), rounds=[])
     mp, params = _mp(), _params(tmp_path)
     with pytest.raises(Stop):
         evaluate_module._evaluate("conn", prep, mp, params, SimpleNamespace(), {})  # type: ignore[arg-type]

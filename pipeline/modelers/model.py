@@ -69,6 +69,7 @@ __all__ = [
     "PosteriorDraws",
     "assemble_side_scores",
     "build_joint_latent_model",
+    "build_measurement_model",
     "build_model",
     "extract_draws",
 ]
@@ -208,6 +209,49 @@ def build_joint_latent_model(
         measurement=joint_x_diff_prior(design, obs_mean, obs_sd, sigma_w),
         loglik_weight=weight,
     )
+
+
+def build_measurement_model(
+    design: ModelDesign,
+    x_mu: np.ndarray,
+    x_sd: np.ndarray,
+    priors: ModelPriors,
+    *,
+    loglik_weight: np.ndarray | None = None,
+) -> pm.Model:
+    """Build the joint model with a caller-supplied prior on each battle's ``x_diff``.
+
+    The outcome-model fit behind substantive-model-compatible imputation: the
+    latent is ``x_diff_latent = x_mu + x_sd * z`` per battle, where ``(x_mu,
+    x_sd)`` are the moments of the impute stage's own covariate-only draws of
+    ``x_A - x_B`` (a cruder prior than :func:`joint_x_diff_prior` would be
+    worse, so the impute model's is used). Same priors, same graph and same
+    variable names as :func:`build_joint_latent_model`.
+
+    Args:
+        design: The design.
+        x_mu: Prior mean of ``x_A - x_B`` per battle, ``(n_battles,)``.
+        x_sd: Prior sd per battle, ``(n_battles,)``, positive.
+        priors: Hyperparameters.
+        loglik_weight: Optional per-battle likelihood weight, as in
+            :func:`build_model`.
+
+    Returns:
+        An unsampled :class:`pymc.Model`.
+
+    Raises:
+        ValueError: On a shape mismatch, a non-finite mean, a non-positive sd
+            or an invalid ``loglik_weight``.
+    """
+    _check_design(design)
+    mu = np.asarray(x_mu, dtype=float)
+    sd = np.asarray(x_sd, dtype=float)
+    if mu.shape != (design.n_battles,) or sd.shape != (design.n_battles,):
+        raise ValueError(f"x_mu and x_sd must have shape ({design.n_battles},)")
+    if not np.isfinite(mu).all() or not np.isfinite(sd).all() or (sd <= 0).any():
+        raise ValueError("x_mu must be finite and x_sd finite and positive")
+    weight = _check_loglik_weight(design, loglik_weight)
+    return _build(design, priors, x_diff=None, measurement=(mu, sd), loglik_weight=weight)
 
 
 def _check_design(design: ModelDesign) -> None:

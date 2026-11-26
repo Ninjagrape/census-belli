@@ -171,6 +171,31 @@ def test_cv_leaves_unconverged_and_failed_folds_unpredicted(
     assert result.joint.predicted.all()  # the arms fail independently
 
 
+def test_cv_scores_both_arms_on_the_battles_both_predicted_when_a_fold_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    design = _design()
+    monkeypatch.setattr(cv_module, "fit_pooled", FakeFitter(fail_label="cv_fold_2"))
+    monkeypatch.setattr(cv_module, "fit_joint", FakeJointFitter())
+    x_diffs = [np.zeros(design.n_battles)] * N_ROUNDS
+
+    result = run_cross_validation(design, x_diffs, _mp(), _params(tmp_path), _measured(design))
+
+    n_failed = int((result.fold_of == 2).sum())
+    assert result.common is not None
+    assert result.common["n_common"] == design.n_battles - n_failed
+    assert result.common["imputed"]["n_scored"] == design.n_battles - n_failed
+    assert result.common["joint"]["n_scored"] == design.n_battles  # the joint arm scored more
+    # Same battles in both arms' common scores.
+    for arm in ("imputed", "joint"):
+        assert result.common[arm]["metrics"]["n_predicted"] == result.common["n_common"]
+        assert (
+            result.common[arm]["baselines"]["force_only"]["n"]
+            == (result.common["imputed"]["baselines"]["force_only"]["n"])
+        )
+    assert result.joint.metrics["n_predicted"] == design.n_battles  # own scores unchanged
+
+
 @pytest.mark.parametrize("mode", [{"unconverged": True}, {"fail": True}])
 def test_cv_joint_arm_failure_is_recorded_and_leaves_the_imputed_arm_alone(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: dict[str, bool]
@@ -448,8 +473,9 @@ def test_stage_writes_the_report_files_and_figures(
     assert report["settings"]["evaluate"]["eval_min_ess_bulk"] == 400
     for fragment in ("equal_attribution also converts", "weak_hyperpriors keeps", "prior-only"):
         assert any(fragment in d for d in report["disclosures"])
-    assert set(report["cv"]) == {"imputed", "joint"}
-    for arm in report["cv"].values():
+    assert set(report["cv"]) == {"imputed", "joint", "leak_affected", "common"}
+    assert report["cv"]["leak_affected"] is False
+    for arm in (report["cv"]["imputed"], report["cv"]["joint"]):
         assert {"binary", "on_force_baseline_mask", "folds", "baselines"} <= set(arm)
     assert report["sensitivity"]["noise_floor"]["status"] == "ok"
     assert report["sensitivity"]["observed_only_imputed_subset"]["status"] == "ok"

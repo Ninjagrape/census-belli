@@ -35,7 +35,7 @@ import structlog
 
 from pipeline.db import get_connection
 from pipeline.evaluators.config import EvaluateParams, load_eval_model_params
-from pipeline.evaluators.cv import run_cross_validation
+from pipeline.evaluators.cv import check_cv_leak, run_cross_validation
 from pipeline.evaluators.experts import (
     ExpertConfig,
     compare_reference,
@@ -45,6 +45,7 @@ from pipeline.evaluators.experts import (
 )
 from pipeline.evaluators.plots import write_figures
 from pipeline.evaluators.ppc import posterior_predictive_report
+from pipeline.evaluators.reimpute import FoldReimputer, ReimputationError, load_fold_reimputer
 from pipeline.evaluators.report import build_gates, build_report, gate_severities, write_outputs
 from pipeline.evaluators.sensitivity import (
     STATUS_OK,
@@ -63,7 +64,7 @@ from pipeline.evaluators.variants import NotEvaluableError, parse_variants, read
 from pipeline.imputers.likelihood import NeutralDraws, load_neutral_draws
 from pipeline.imputers.load import latest_written_neutral_run_id
 from pipeline.modelers.config import ModelParams
-from pipeline.modelers.design import build_design
+from pipeline.modelers.design import build_design, structural_hash
 from pipeline.modelers.load import (
     ImputedRound,
     check_round_provenance,
@@ -329,6 +330,29 @@ def prepare_evaluation(
     return params, mp, _prepare(conn, mp, ctx)
 
 
+def cv_design(design: ModelDesign, reimputer: FoldReimputer | None) -> ModelDesign:
+    """The design cross-validation fits and predicts on.
+
+    The evaluate design's camp credit shares were filled from the substantive
+    rounds, which were accepted against an outcome fit that saw every battle, so
+    a held-out battle's outcome would reach the fold fits through them. Under
+    per-fold re-imputation the impute run's persisted design (covariate-mean
+    camp shares, same structural hash) is used instead.
+
+    Args:
+        design: The evaluate design.
+        reimputer: The per-fold reimputer, or None in covariate mode.
+
+    Returns:
+        The design for the folds.
+    """
+    if reimputer is None:
+        return design
+    if structural_hash(reimputer.cv_design) != structural_hash(design):
+        raise ReimputationError("the persisted impute design no longer matches the evaluate design")
+    return reimputer.cv_design
+
+
 def _evaluate(
     conn: Any,
     prep: _Prepared,
@@ -340,8 +364,25 @@ def _evaluate(
     """Run every section and write the files."""
     timings: dict[str, float] = {}
     design, published = prep.design, prep.published
+    # Substantive rounds: each fold redraws its own (strict: missing inputs raise).
+    reimputer = (
+        load_fold_reimputer(prep.rounds, design, mp, params.cv_rounds)
+        if params.cv_reimpute
+        else None
+    )
+    leak_affected = check_cv_leak(
+        prep.rounds, allow=params.allow_cv_leak_substantive, reimputing=reimputer is not None
+    )
     with _timed(timings, "cv"):
-        cv = run_cross_validation(design, prep.x_diffs, mp, params, prep.measured)
+        cv = run_cross_validation(
+            cv_design(design, reimputer),
+            prep.x_diffs,
+            mp,
+            params,
+            prep.measured,
+            leak_affected=leak_affected,
+            reimputer=reimputer,
+        )
     inputs = build_sensitivity_inputs(conn, prep, mp, params)
     with _timed(timings, "sensitivity"):
         sens = run_sensitivity(inputs, parse_variants(params.sensitivity_variants))

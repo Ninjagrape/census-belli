@@ -986,3 +986,222 @@ disclosure already says it.
   overrides for the splits and unattributed sides above, Nordwind polity
   label; (7) model_dependent_rank threshold lower or relative; (8)
   source-dependence caveat for Marcellus and Khalid.
+
+### 18.10 Candidate (2): outcome-model-compatible imputation (design, Opus, 2026-11-26)
+
+**Diagnosis.** Run 206 beta_force: observed_only 0.873 = observed_only_imputed_subset
+0.873 on the 964 both-measured battles, joint latent 0.77, pooled 0.62-0.67. Imputation
+does not move beta on measured battles; the loss is in the 558 battles with an imputed
+side. Impute draws a missing side from `y_s = ... + beta_out[o_s] + ...`, so the imputed
+log ratio given the outcome is a constant shift `beta_out[win] - beta_out[loss]` (the
+marginal outcome-troops association) whatever the two commanders' skills. The outcome
+model is `eta = S_A - S_B + beta_force x_diff + beta_def d_diff`. Under it, a favourite's
+win needs little troop advantage and an upset needs a lot; impute gives both the same
+shift. In imputed battles x_diff is conditionally independent of the skill gap given the
+outcome, so the downstream fit sees a diluted conditional force effect (marginal
+logistic slope, non-collapsible, smaller than the conditional one) and credits upsets
+to skill. That is the uncongeniality BMR named in 18.9.
+
+**Design: substantive-model-compatible imputation (SMC-FCS, Bartlett, Seaman, White
+and Carpenter 2015), one pass, with the outcome model's parameters from the joint
+latent fit.**
+
+1. Covariate model: the current impute model with `beta_out` removed (config
+   `outcome_conditioning: substantive`). Era, battle type, defender, polity, commander,
+   `u_b`, `sigma` and the reconcile likelihood stay. The outcome then enters only once,
+   through step 3; keeping `beta_out` as well would count it twice and inflate beta.
+2. Outcome-model parameters: impute fits the joint latent comparator
+   (`build_joint_latent_model`, same `ModelDesign`, same priors and sampler config as
+   the model stage) before drawing. It needs only reconcile measurements and classify
+   attribution, both upstream of impute, and it uses no imputed values, so it is not
+   circular. Round j takes joint draw t_j (stratified, own seed stream like
+   `select_theta_indices`): side scores via `assemble_side_scores` (skills, z_side,
+   mu_unknown/unattributed/subordinate), `force_slopes`, `beta_def`, `c1`, `c2`.
+3. Per round, per battle in the model design: draw the battle's side vector from the
+   existing `conditional_draw` (prior x reconcile likelihood, theta_shift as now), map
+   impute sides to model sides (`side_log_troops`, log-sum-exp for merged camps), form
+   `x_diff`, compute `eta` with `linear_predictor` and accept with probability
+   `P(k_lo..k_hi | eta, c1, c2)` (the interval probability, at most 1, so the envelope
+   is exact). Repeat until accepted, cap 2,000 tries; on the cap, fall back to SIR over
+   the tried candidates and log `impute_smc_cap_hit` with the battle id. The accepted
+   vector is the round's value for every side of the battle, observed sides included
+   (overimputation stays outcome-aware, as it is now through `beta_out`).
+4. Battles outside the model design (excluded, no outcome) keep the plain covariate
+   draw. The MNAR delta is applied after acceptance, as now (delta-adjustment
+   convention).
+5. Model stage unchanged. The circularity gate stays; its meaning becomes a
+   consistency check (pooled should now sit near joint; pooled well above joint would
+   mean the outcome is counted twice). Keep the limit.
+6. The old path stays behind `outcome_conditioning: covariate` for an evaluate
+   sensitivity variant and for the A/B below.
+
+**Rejected:** an `outcome x skill-gap` interaction term in the Gaussian impute model
+(ad hoc approximation of the same posterior, needs skills from a previous run, which is
+circular); using the published pooled run's draws as theta (attenuated beta imputes
+attenuated beta, a slow fixed point across refits); a disclosure only (the user asked
+for the fix).
+
+**Known limits.** One pass, not iterated: the covariate model is fitted on measured
+sides only, which is valid if missingness is independent of the outcome given the
+covariates. If losers' troops are missing more often, side-level covariates correlated
+with outcome are slightly biased; within-battle ratio terms are largely protected. The
+joint fit's own x prior is the plain `N(0, sqrt(2) sigma_w)`, a cruder troop model than
+impute's; second order. Runtime adds one joint fit (one round fit is about 6 min on
+corpus3) plus the rejection loop (expected few tries per battle).
+
+**Acceptance (before the corpus run).**
+- Synthetic test (checked in): simulate skills, troops with era/defender covariates,
+  outcomes from the ordinal BT model with beta_force 1.0, delete 35% of sides MAR.
+  Covariate mode must show attenuated pooled beta; substantive mode must recover beta
+  within 2 MC se and match the joint fit. Plus an outcome-dependent missingness variant,
+  reported, not gated.
+- Unit: one-battle case, accepted draws match the analytic posterior by numeric
+  integration (KS); `beta_out` absent from the graph in substantive mode; excluded
+  battles take the covariate draw; seeds reproducible; theta stream separate from the
+  conditional-draw stream; cap fallback logged.
+- Pre-build data check (Haiku, read-only DB): missing-troop rate by outcome level on
+  corpus3.
+- Corpus run: impute, model, evaluate. Expect pooled beta near joint (gap well inside
+  0.069), observed_only near 0.87, held-out not worse; report top-50 movers for a
+  historiography pass.
+
+**Questions for BMR.** (a) Is one pass with joint theta adequate, or is a second sweep
+(refit the covariate model on completed data) needed? (b) Overimpute measured battles
+through the outcome likelihood too, or leave both-measured battles on the covariate
+draw (observed_only result says imputation is neutral there today)? (c) Rejection with
+envelope 1 versus fixed-M SIR. (d) Should the model stage reuse impute's joint fit as
+its comparator, or keep an independent refit? (e) Does Rubin pooling stay valid when
+each round's imputation uses a different joint draw (between-round variance now
+carries theta uncertainty, which is the intended behaviour)? (f) Interaction with the
+reconcile shared-error shift and the MNAR delta.
+
+### 18.11 BMR on 18.10: GO with changes; revised design (2026-11-26)
+
+BMR (Opus, design only): diagnosis right, rejection step exact. Caution: joint 0.77 vs
+observed_only 0.873 compares different battle populations. Decisions (Opus):
+
+- **H1 theta from a cruder x prior: accepted.** The theta fit is the joint latent model
+  with each battle's x_diff prior taken from impute itself, not `joint_x_diff_prior`.
+  Order: fit the covariate model (no `beta_out`); draw S covariate-only side vectors
+  per battle across its posterior (with `conditional_draw`, theta_shift as in rounds);
+  map to model sides (`side_log_troops`, camps by log-sum-exp) and moment-match
+  x_diff to `(mu_b, sd_b)` per battle (Monte Carlo, exact for camps); fit
+  `_build(..., measurement=(mu_b, sd_b))` (new public builder, same priors and
+  sampler as the model stage). With this, one pass is adequate (answers a).
+- **H2 CV leak: accepted, per-fold re-imputation.** Each fold fits its own theta with
+  `loglik_weight = train_weight`, redraws its rounds, and held-out x stays outcome-blind
+  as now. Rounds are cheap; the cost is one theta fit per fold. Separate task after the
+  impute build.
+- **M1 design mismatch: accepted.** The theta design is built without rounds (camp
+  weights from covariate-only means). Parameters map by general_id and side_id, never
+  by index. The impute output stores a hash of the structural design (battle ids, side
+  ids per battle, general ids, latent side ids); the model stage refuses rounds whose
+  hash differs from its own design's.
+- **M2 MNAR delta: accepted.** Shift MNAR sides' proposals before acceptance (NARFCS).
+- **M3 tests: accepted, added to acceptance:** theta beta forced to 0.5 and 1.5
+  (report how far pooled follows); synthetic with a wrong joint-style prior (sigma not
+  1, nonzero conditional mean) where the impute-derived prior must still recover beta;
+  A/B label swap invariance; synthetic camps, water/air and latent sides; recovery of
+  sigma_skill and beta_def too; corpus gate cap-hit rate under 1% of battles; corpus
+  check observed_only_imputed_subset near 0.87.
+- Answers: (b) overimpute measured battles through the outcome likelihood too;
+  (c) rejection, SIR only on cap hit, log per-battle weight entropy then; (d) model stage
+  keeps its independent joint refit (the circularity comparator stays the plain
+  `joint_x_diff_prior` fit, so the gate still compares against something impute did not
+  feed); (e) Rubin stays valid, one well-spaced theta draw per round on its own stream;
+  (f) theta_shift before acceptance as now; PROB_FLOOR clamp identical to the model.
+- LOW, disclose: the published scale needs its own theta fit; evaluate variants
+  (collapse_three_level, equal weights, prior overrides) reuse rounds made for the
+  primary model.
+- **Pre-build data check (Haiku, read-only, general_war_corpus3, measured = est_troops_total):**
+  missing rate defeat 0.339 (508/1,499), victory 0.335 (500/1,493), indecisive 0.487
+  (116/238). Battles: 984 with no side missing, 175 with one, 494 with two or more. In
+  one-missing battles the missing side is the loser 84 times and the winner 79. So
+  missingness does not depend on win/loss, and the one-pass complete-case covariate fit
+  holds for that. Indecisive battles are less often measured, at battle level. Most
+  imputed battles have no measured side at all, so their x_diff comes from the
+  covariate prior alone; that is where the constant `beta_out` shift did most of the
+  damage, and where SMC changes the most.
+
+### 18.12 SMC impute built and reviewed (2026-11-26)
+
+- Built by Sonnet in worktree `../census-belli-smc`, branch `wip/smc-impute` (git
+  worktree add; uncommitted). New `pipeline/imputers/smc.py`, `smc_theta.py`,
+  `tests/unit/test_impute_smc.py` (20), `tests/model/smc_sim.py`,
+  `tests/model/test_impute_smc_recovery.py` (slow, 570 s). Edits to imputers
+  conditional/design/model/priors/outputs, modelers model (`build_measurement_model`),
+  design (`structural_hash`), load (`check_round_design`), stages impute/model,
+  agents/impute.yaml, pyproject (slow marker). `outcome_conditioning` default
+  `covariate`. Unit 3074 pass, ruff and mypy clean (worker report).
+- Synthetic: known theta, 800 battles: true-x slope 0.953, covariate 0.680,
+  substantive 0.938. Theta beta forced 0.5 / ~0.95 / 1.5 -> pooled 0.655 / 0.938 / 1.222,
+  linear, missing-information fraction f ~ 0.57. Fitted (500 battles, 8 rounds, truth
+  1.0): covariate 0.824, substantive 0.883, theta 0.922.
+- **BMR code review: PASS WITH NOTES, no CRITICAL/HIGH.** Proposal, acceptance,
+  batching, beta_out removal, MNAR single application, streams, hash refusal all
+  confirmed. Numbers consistent with pooled = (1-f) b_obs + f theta.
+- To fix before the corpus run: M1 fitted gate |pooled - theta| < 2 sqrt((1+1/m)B/m)
+  instead of +-0.3; M2 wrong-joint-prior synthetic case (justifies H1); M3 MNAR delta
+  into the theta-fit x prior; M4 evaluate refuses or flags CV on substantive rounds
+  until per-fold theta lands; L5 outcome digest (k_lo/k_hi, force_group) warn on
+  mismatch; L6 assert plan covers every model battle; L7 model-params digest in the
+  manifest; L10 KS cases for interval outcomes and a camp; print the joint fit on the
+  800-battle sim (fixed point predicted 0.86). L8 `_THETA_STREAM = 1` collision with
+  round 1: fix in the commit that switches the default. L9 disclose one-pass limits.
+- Then: per-fold theta re-imputation in evaluate (H2), corpus3 A/B.
+- **Fix round (Sonnet, same worktree):** M1-M4, L5-L7, L10 done; unit 3087 pass (two
+  existing tests updated for new report/prep keys); ruff clean, mypy clean on changed
+  files (2 pre-existing errors in test_evaluators_stage.py). M2 result: true sigma 0.5,
+  truth 1.0, impute-derived prior 0.958, plain `joint_x_diff_prior` (sigma_w 1) 0.534.
+  **So the model stage's own joint comparator can itself be biased; on corpus3 read the
+  circularity gate with that in mind (pooled may sit above joint).** Slow test passes
+  with a thin margin (|pooled - theta| 0.039 vs 0.069, 8 rounds), may flake on another
+  seed. Known-skill observed-data estimate on the 800-battle sim 0.912 (not a full
+  joint fit; reviewer's 0.86 unconfirmed). M4 guard: `check_cv_leak` raises on
+  substantive rounds unless `allow_cv_leak_substantive`.
+- Per-fold theta re-imputation (H2) started (Sonnet, same worktree). One BMR pass to
+  cover fix round and CV together.
+- **Per-fold CV re-imputation (Sonnet):** `pipeline/evaluators/reimpute.py`,
+  `pipeline/imputers/refit_inputs.py` (impute persists `data/imputed/{scale}/refit_inputs.pkl`,
+  sha256 in each manifest; evaluate on substantive rounds needs a fresh impute). Per
+  fold: theta_f with loglik weight 0 on held-out, held-out battles dropped from the SMC
+  plan, seed impute_seed + 1_000_003 (fold + 1), `cv_rounds` (3). Param `cv_reimpute`
+  default true. Unit 3102 pass. Extra evaluate cost about 5 theta fits (~30 min).
+- **BMR on fix round + CV: PASS WITH NOTES.** M-A leak: evaluate builds its design with
+  `fill_camp_log_troops` from substantive rounds (camp credit shares in 3+ side battles
+  carry all outcomes, ~4% of battles); use `inputs.model_design`. M-B: held-out x uses the
+  plain prior (miscalibrated per M2); report impute-derived too, gate stays on plain for
+  comparability. L-C priors digest for fold theta; L-D score arms on the common set;
+  recovery test must assert theta vs truth. M2 overstates corpus bias (skills fixed at
+  truth) but shows direction. **Circularity gate reading after SMC:** (1) pooled vs
+  impute theta (M1 formula, consistency); (2) pooled vs observed_only and
+  observed_only_imputed_subset (~0.87, the independent check; pooled above both points
+  to double counting); (3) joint fit only as a lower reference, plus impute's posterior
+  sigma vs sigma_w 1.0 (rerun comparator with that sigma if well below 1).
+- **BMR acceptance for the first corpus3 run:** impute theta converged, cap-hit < 1%,
+  SIR entropies, theta beta_force/sigma_skill/beta_def, covariate sigma vs 1.0, refit
+  pickle size and sha; model no hash refusal or digest warnings, per-round beta spread,
+  B and f, pooled within 2 sqrt((1+1/m)B/m) of theta, observed_only within ~0.05 of
+  0.873; evaluate every fold converged, fold theta beta spread < 0.1, leak_affected
+  false, held-out log/RPS/Brier no worse than run 206 on the same battles and prior;
+  top-50 movers vs 206 to historiography (upset-heavy generals whose WAR fell).
+- Fix round 2 (M-A, M-B, L-C, L-D, theta-vs-truth assert) started (Sonnet).
+- **Fix round 2 done (Sonnet):** M-A CV uses persisted `inputs.model_design` via
+  `cv_design` (hash checked), test goes through the stage path; M-B report adds
+  `cv.imputed_impute_prior` (gate stays on plain); L-C `model_priors_digest` in manifest,
+  warning `evaluate_cv_theta_priors_mismatch`; L-D `cv.common` with n_common and per-arm
+  n_scored; recovery test asserts theta within 0.15 of truth (slow test not rerun).
+  Unit 3108 pass, ruff clean, mypy clean on changed source (2 pre-existing errors in
+  test_evaluators_stage.py). Footgun: CV scores outcomes from the persisted impute
+  design, so re-run impute after any classify or override change before evaluate (the
+  model stage's outcome-digest warning catches it there, evaluate does not).
+- **Ready for:** merge `wip/smc-impute` to main (uncommitted in the worktree), set
+  `outcome_conditioning: substantive`, fix `_THETA_STREAM` (L8) in the same commit, then
+  corpus3 impute -> model -> evaluate with the BMR acceptance list above. Not run on any
+  DB; the slow recovery test last ran before fix round 2.
+- **Merged to main (2026-11-26):** default `outcome_conditioning: substantive`;
+  `_THETA_STREAM = 1` replaced by `THETA_STREAM = 2_000_004` (test asserts it differs
+  from every round generator); `test_theta_selection_is_stratified...` tolerances
+  loosened (mean 0.05 -> 0.15, std rel 0.1 -> 0.2) because it pinned old-stream values.
+  Unit 3109 pass, ruff clean, mypy clean (175 files), slow recovery test pass (covariate
+  0.824, substantive 0.883, theta 0.922, |pooled - theta| 0.039 < 0.069).

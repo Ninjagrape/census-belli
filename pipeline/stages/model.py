@@ -52,12 +52,19 @@ from pipeline.modelers.components import (
     components,
     find_bridges,
 )
-from pipeline.modelers.config import ModelParams, load_model_params
-from pipeline.modelers.design import build_design, camp_measurements, x_difference
+from pipeline.modelers.config import ModelParams, load_model_params, model_params_digest
+from pipeline.modelers.design import (
+    build_design,
+    camp_measurements,
+    outcome_digest,
+    structural_hash,
+    x_difference,
+)
 from pipeline.modelers.fitting import FitOutcome, fit_with_retry
 from pipeline.modelers.gates import gate_dict, run_gates
 from pipeline.modelers.load import (
     ImputedRound,
+    check_round_design,
     check_round_provenance,
     fill_camp_log_troops,
     has_multi_side_battle,
@@ -68,6 +75,7 @@ from pipeline.modelers.load import (
     load_side_inputs,
     read_rounds,
     subset_sides,
+    warn_round_digests,
 )
 from pipeline.modelers.model import (
     PosteriorDraws,
@@ -673,6 +681,8 @@ def _run_body(
     imputation_run_id = check_round_provenance(
         rounds, latest_written_imputation_run_id(conn, mp.scale)
     )
+    check_round_design(rounds, structural_hash(design))
+    warn_round_digests(rounds, outcome_digest(design), model_params_digest(mp))
     x_diffs = _round_x_diffs(design, rounds)
     if ctx.dry_run:
         logger.info("model_dry_run", n_rounds=len(rounds), imputation_run_id=imputation_run_id)

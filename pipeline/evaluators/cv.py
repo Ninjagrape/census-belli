@@ -19,13 +19,23 @@ from pipeline.evaluators.predict import (
     heldout_x_diff_draws,
     log_score,
     predict_category_probs,
+    prior_x_diff_draws,
     ranked_probability_score,
 )
+from pipeline.evaluators.reimpute import FoldReimputerFn
 from pipeline.modelers.config import ModelParams
+from pipeline.modelers.load import ImputedRound
 from pipeline.modelers.ordinal import N_LEVELS
 from pipeline.modelers.records import ModelDesign
 
-__all__ = ["CVArm", "CVResult", "FoldRecord", "run_cross_validation", "score_predictions"]
+__all__ = [
+    "CVArm",
+    "CVResult",
+    "FoldRecord",
+    "check_cv_leak",
+    "run_cross_validation",
+    "score_predictions",
+]
 
 logger = structlog.get_logger()
 
@@ -50,6 +60,9 @@ class FoldRecord:
         worst: Worst-case convergence numbers, None if the fit raised.
         error: Exception text if the fit raised, else None.
         seconds: Wall time of the fit and prediction.
+        reimpute: Per-fold re-imputation statistics (``theta_beta_force_mean``,
+            ``cap_hit_rate``, ``theta_fit_seconds``), or None when the fold
+            trained on the shared rounds.
     """
 
     fold: int
@@ -58,6 +71,7 @@ class FoldRecord:
     worst: dict[str, Any] | None
     error: str | None
     seconds: float
+    reimpute: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -73,6 +87,10 @@ class CVArm:
             ``on_force_baseline_mask``: the model's binary scores on exactly the
             battles the ``force_only`` baseline covers.
         baselines: ``chance`` and ``force_only`` scores on the same battles.
+        heldout_prior: Which outcome-free prior drew the held-out ``x_diff``:
+            ``plain`` (:func:`pipeline.modelers.model.joint_x_diff_prior`),
+            ``impute`` (the impute run's persisted covariate-only moments) or
+            ``joint_latent`` for the joint arm, which draws its own.
     """
 
     folds: list[FoldRecord]
@@ -80,6 +98,7 @@ class CVArm:
     predicted: np.ndarray
     metrics: dict[str, Any]
     baselines: dict[str, Any]
+    heldout_prior: str = "plain"
 
 
 @dataclass(frozen=True)
@@ -100,6 +119,16 @@ class CVResult:
         metrics: Imputed-arm scores.
         baselines: Imputed-arm ``chance`` and ``force_only`` scores.
         joint: The joint-latent arm.
+        impute_prior: Under per-fold re-imputation, the imputed arm's fits
+            predicted from the impute run's own outcome-free moments
+            (``heldout_prior: impute``); None otherwise. The gates never read it.
+        common: Both arms scored on the battles both predicted, so a failed
+            fold in one arm does not make the arms incomparable: ``n_common``
+            and per arm ``n_scored``, ``metrics`` and ``baselines``.
+        leak_affected: True when the training rounds were conditioned on the
+            outcome model (substantive) and no per-fold theta was available,
+            so the imputed arm's scores are optimistic. False when each fold
+            re-imputed its own rounds.
     """
 
     folds: list[FoldRecord]
@@ -109,6 +138,27 @@ class CVResult:
     metrics: dict[str, Any]
     baselines: dict[str, Any]
     joint: CVArm
+    leak_affected: bool = False
+    impute_prior: CVArm | None = None
+    common: dict[str, Any] | None = None
+
+
+def _predict_from_prior(
+    design: ModelDesign,
+    result: PooledResult,
+    held_out: np.ndarray,
+    mu: np.ndarray,
+    sd: np.ndarray,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Round-averaged probabilities with held-out ``x_diff ~ N(mu, sd)`` (outcome-free)."""
+    per_round: list[np.ndarray] = []
+    for rnd in result.rounds:
+        if rnd.draws is None:
+            raise ValueError("converged fold has a round without draws")
+        x = prior_x_diff_draws(mu, sd, rnd.draws.n_draws, rng)
+        per_round.append(predict_category_probs(design, rnd.draws, x, held_out))
+    return np.asarray(np.mean(per_round, axis=0))
 
 
 def _predict_fold(
@@ -142,17 +192,29 @@ def _run_fold(
     mp: ModelParams,
     seed: int,
     measured: tuple[np.ndarray, np.ndarray],
-) -> tuple[FoldRecord, np.ndarray | None]:
+    reimputer: FoldReimputerFn | None = None,
+    x_prior: tuple[np.ndarray, np.ndarray] | None = None,
+) -> tuple[FoldRecord, np.ndarray | None, np.ndarray | None]:
+    """One fold: probabilities from the plain prior, and from ``x_prior`` when given."""
     held_out = np.flatnonzero(folds == fold)
     start = time.perf_counter()
     probs: np.ndarray | None = None
+    probs_impute: np.ndarray | None = None
     worst: dict[str, Any] | None = None
     error: str | None = None
     converged = False
+    reimpute_stats: dict[str, Any] | None = None
     try:
+        fold_x = x_diffs
+        if reimputer is not None:
+            # A theta_f that does not converge raises: the fold fails loudly
+            # rather than falling back to the leaking shared rounds.
+            fold_rounds = reimputer(folds, fold)
+            fold_x = fold_rounds.x_diffs
+            reimpute_stats = fold_rounds.stats
         result = fit_pooled(
             design,
-            x_diffs,
+            fold_x,
             mp,
             seed=seed + FOLD_SEED_STRIDE * (fold + 1),
             label=f"cv_fold_{fold}",
@@ -162,14 +224,24 @@ def _run_fold(
         if converged:
             rng = np.random.default_rng(seed + PREDICTION_SEED_OFFSET + fold)
             probs = _predict_fold(design, result, held_out, *measured, mp.joint_sigma_w, rng)
+            if x_prior is not None:
+                # Same seed as the plain path, so the two differ only through the prior.
+                rng_impute = np.random.default_rng(seed + PREDICTION_SEED_OFFSET + fold)
+                probs_impute = _predict_from_prior(design, result, held_out, *x_prior, rng_impute)
     except Exception as exc:
         # One fold's failure must not discard the other folds' predictions.
         error = f"{type(exc).__name__}: {exc}"
         logger.error("evaluate_cv_fold_failed", fold=fold, error=error)
     record = FoldRecord(
-        fold, int(held_out.size), converged, worst, error, time.perf_counter() - start
+        fold,
+        int(held_out.size),
+        converged,
+        worst,
+        error,
+        time.perf_counter() - start,
+        reimpute_stats,
     )
-    return record, probs
+    return record, probs, probs_impute
 
 
 def _run_joint_fold(
@@ -276,10 +348,71 @@ def _score_arm(
     probs: np.ndarray,
     x_measured: np.ndarray,
     n_bins: int,
+    heldout_prior: str = "plain",
 ) -> CVArm:
     predicted = np.isfinite(probs).all(axis=1)
     metrics, baselines = score_predictions(design, probs, predicted, x_measured, n_bins)
-    return CVArm(records, probs, predicted, metrics, baselines)
+    return CVArm(records, probs, predicted, metrics, baselines, heldout_prior)
+
+
+def _common_scores(
+    design: ModelDesign,
+    imputed: CVArm,
+    joint: CVArm,
+    x_measured: np.ndarray,
+    n_bins: int,
+) -> dict[str, Any]:
+    """Score both arms on the battles both predicted.
+
+    A failed fold removes its battles from one arm only, which would make the
+    arms' headline scores cover different battles. ``n_scored`` is each arm's
+    own count, ``n_common`` the intersection scored here.
+    """
+    common = imputed.predicted & joint.predicted
+    out: dict[str, Any] = {"n_common": int(common.sum())}
+    for name, arm in (("imputed", imputed), ("joint", joint)):
+        section: dict[str, Any] = {"n_scored": int(arm.predicted.sum())}
+        if common.any():
+            metrics, baselines = score_predictions(design, arm.probs, common, x_measured, n_bins)
+            section.update(metrics=metrics, baselines=baselines)
+        out[name] = section
+    return out
+
+
+def check_cv_leak(rounds: Sequence[ImputedRound], *, allow: bool, reimputing: bool = False) -> bool:
+    """Refuse, or flag, cross-validation on outcome-conditioned rounds.
+
+    Substantive rounds were accepted against an outcome-model fit made on every
+    battle, held-out ones included, so a fold's training x_diff carries the
+    held-out outcomes. Unless each fold fits its own theta and redraws its
+    rounds (``reimputing``) the imputed arm's scores are optimistic.
+
+    Args:
+        rounds: The rounds the training x_diffs come from.
+        allow: ``allow_cv_leak_substantive``.
+        reimputing: Each fold re-imputes its own training rounds, so nothing leaks.
+
+    Returns:
+        True if the rounds are substantive, the folds share them and the leak
+        was allowed.
+
+    Raises:
+        ValueError: If the rounds are substantive and ``allow`` is False.
+    """
+    if reimputing or not any(r.outcome_conditioning == "substantive" for r in rounds):
+        return False
+    if not allow:
+        raise ValueError(
+            "cross-validation would score outcome-conditioned (substantive) imputed rounds: "
+            "their x_diff carries the held-out battles' outcomes through the outcome-model "
+            "fit, so held-out scores leak. Evaluate covariate-mode rounds, or set "
+            "allow_cv_leak_substantive: true to run anyway (the result is marked leak_affected)."
+        )
+    logger.warning(
+        "evaluate_cv_leak_substantive",
+        hint="held-out scores on substantive rounds are optimistic; marked leak_affected",
+    )
+    return True
 
 
 def run_cross_validation(
@@ -288,6 +421,9 @@ def run_cross_validation(
     mp: ModelParams,
     params: EvaluateParams,
     measured: tuple[np.ndarray, np.ndarray],
+    *,
+    leak_affected: bool = False,
+    reimputer: FoldReimputerFn | None = None,
 ) -> CVResult:
     """Cross-validate the model by battle, in two arms.
 
@@ -304,6 +440,9 @@ def run_cross_validation(
         mp: Model parameters for the fits.
         params: Evaluate parameters.
         measured: ``(obs_mean, obs_sd)`` per side index.
+        leak_affected: From :func:`check_cv_leak`; recorded on the result.
+        reimputer: Redraws each fold's training rounds (substantive rounds);
+            None trains every fold on ``x_diffs``.
 
     Returns:
         Both arms. A fold that did not converge has no predictions and its
@@ -313,16 +452,22 @@ def run_cross_validation(
     folds = assign_folds(design.n_battles, params.held_out_folds, params.seed)
     shape = (design.n_battles, N_LEVELS)
     probs = np.full(shape, np.nan)
+    impute_probs = np.full(shape, np.nan)
+    x_prior = None if reimputer is None else getattr(reimputer, "x_prior", None)
     joint_probs = np.full(shape, np.nan)
     records: list[FoldRecord] = []
     joint_records: list[FoldRecord] = []
     train_x = list(x_diffs)[: params.cv_rounds]
     for fold in range(params.held_out_folds):
         held = folds == fold
-        record, fold_probs = _run_fold(design, train_x, folds, fold, mp, params.seed, measured)
+        record, fold_probs, fold_impute = _run_fold(
+            design, train_x, folds, fold, mp, params.seed, measured, reimputer, x_prior
+        )
         records.append(record)
         if fold_probs is not None:
             probs[held] = fold_probs
+        if fold_impute is not None:
+            impute_probs[held] = fold_impute
         joint_record, joint_fold_probs = _run_joint_fold(
             design, folds, fold, mp, params.seed, measured
         )
@@ -333,7 +478,12 @@ def run_cross_validation(
     x_measured = obs_mean[design.side_a] - obs_mean[design.side_b]
     bins = params.calibration_bins
     imputed = _score_arm(design, records, probs, x_measured, bins)
-    joint = _score_arm(design, joint_records, joint_probs, x_measured, bins)
+    joint = _score_arm(design, joint_records, joint_probs, x_measured, bins, "joint_latent")
+    impute_prior = (
+        None
+        if x_prior is None
+        else _score_arm(design, records, impute_probs, x_measured, bins, "impute")
+    )
     return CVResult(
         imputed.folds,
         folds,
@@ -342,4 +492,7 @@ def run_cross_validation(
         imputed.metrics,
         imputed.baselines,
         joint,
+        leak_affected,
+        impute_prior,
+        _common_scores(design, imputed, joint, x_measured, bins),
     )

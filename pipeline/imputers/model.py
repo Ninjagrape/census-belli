@@ -90,7 +90,7 @@ def build_model(design: ImputeDesign) -> pm.Model:
     hyper = design.hyper
     coords: dict[str, Any] = {"era": list(design.eras)}
     for block in (design.outcome, design.battle_type, design.defender):
-        if block.is_active:
+        if block.is_active and (block is not design.outcome or design.outcome_active):
             coords[f"{block.name}_level"] = list(block.levels)
     for random_block in (design.polity, design.commander):
         if is_random_active(random_block):
@@ -107,7 +107,9 @@ def build_model(design: ImputeDesign) -> pm.Model:
             ("beta_type", design.battle_type),
             ("beta_def", design.defender),
         ):
-            if not block.is_active:
+            if not block.is_active or (block is design.outcome and not design.outcome_active):
+                # Substantive mode: the outcome enters once, through the acceptance
+                # step. Keeping beta_out here as well would count it twice.
                 continue
             effect = pm.ZeroSumNormal(name, sigma=block.sd, dims=f"{block.name}_level")
             eta = eta + effect[_data(pm, f"data_{name}_index", block.index[obs])]

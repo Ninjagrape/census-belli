@@ -41,6 +41,15 @@ class EvaluateParams:
         top_n: Size of the top set compared across variants.
         min_top_overlap: Required top-set overlap at ``top_n``.
         sensitivity_variants: Raw variant mappings for ``parse_variants``.
+        allow_cv_leak_substantive: Permit cross-validation on rounds drawn
+            with ``outcome_conditioning: substantive``. Their x_diff encodes
+            every battle's outcome through the outcome-model fit, so held-out
+            scores are optimistic until per-fold re-imputation exists; the
+            result is then marked ``leak_affected``. Only consulted when
+            ``cv_reimpute`` is off.
+        cv_reimpute: Re-impute each fold's training rounds with that fold's own
+            outcome-model fit (needs the refit inputs impute writes beside
+            substantive rounds). Covariate rounds are unaffected.
         raw: The mapping as given, recorded in the report.
     """
 
@@ -60,6 +69,8 @@ class EvaluateParams:
     min_top_overlap: int
     sensitivity_variants: tuple[Mapping[str, Any], ...]
     raw: Mapping[str, Any]
+    allow_cv_leak_substantive: bool = False
+    cv_reimpute: bool = True
 
     @classmethod
     def from_mapping(cls, params: Mapping[str, Any]) -> EvaluateParams:
@@ -100,6 +111,8 @@ class EvaluateParams:
             min_top_overlap=int(params.get("min_top_overlap", 12)),
             sensitivity_variants=tuple(params.get("sensitivity_variants") or ()),
             raw=dict(params),
+            allow_cv_leak_substantive=bool(params.get("allow_cv_leak_substantive", False)),
+            cv_reimpute=bool(params.get("cv_reimpute", True)),
         )
         out._validate()
         return out

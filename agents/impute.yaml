@@ -129,6 +129,19 @@ params:
   published_default_sd: 1.0           # log sd when a published estimate has no interval
   propagate_shared_error: true        # neutral scale: carry reconcile's g_unlabelled/a_era error across battles
 
+  # 'covariate': outcome is a covariate (beta_out) of the imputation model.
+  # 'substantive' (default): beta_out is dropped; each battle's draw is accepted against the
+  # outcome model (SMC-FCS, handover-log 44 sections 18.10 and 18.11), using one draw per
+  # round of a joint latent fit made before drawing, with the model stage's priors and
+  # sampler (model_config / model_overrides: mirror agents/model.yaml params if they differ).
+  # The rounds then carry a structural design hash that the model stage checks.
+  outcome_conditioning: substantive
+  smc_max_tries: 2000                 # proposals per battle per round before SIR on the tried set
+  smc_batch: 64
+  smc_covariate_draws: 200            # covariate-only draws behind each battle's x_diff moments
+  smc_cap_hit_battle_limit: 0.01      # warn when more than this share of battles ever hit the cap
+  model_config: config/model_default.yaml
+
   imputation_priors: config/imputation_priors.yaml
   model_type: imputation
 

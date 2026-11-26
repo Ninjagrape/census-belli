@@ -23,12 +23,17 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import structlog
 from sqlalchemy import text
 
 from pipeline.modelers.records import CommanderInput, SideInput
 
+logger = structlog.get_logger()
+
 __all__ = [
     "ImputedRound",
+    "check_round_design",
+    "warn_round_digests",
     "check_round_provenance",
     "fill_camp_log_troops",
     "has_multi_side_battle",
@@ -102,12 +107,30 @@ class ImputedRound:
         run_id: The impute run that wrote it (from the manifest).
         scale: The scale recorded in the manifest.
         log_troops: Log troop count per ``side_id``.
+        outcome_conditioning: ``covariate`` (the default, and what a manifest
+            without the key means) or ``substantive``.
+        design_hash: The impute stage's structural design hash, or None.
+        outcome_digest: Digest of the outcome bounds and force groups the
+            rounds were conditioned on, or None.
+        params_digest: Digest of the priors and sampler config of the
+            outcome-model fit, or None.
+        priors_digest: Digest of the priors alone, or None.
+        refit_file: Name of the per-fold re-imputation inputs beside the
+            rounds (substantive only), or None.
+        refit_sha256: Its recorded sha256, or None.
     """
 
     index: int
     run_id: int
     scale: str
     log_troops: dict[int, float]
+    outcome_conditioning: str = "covariate"
+    design_hash: str | None = None
+    outcome_digest: str | None = None
+    params_digest: str | None = None
+    priors_digest: str | None = None
+    refit_file: str | None = None
+    refit_sha256: str | None = None
 
 
 def load_side_inputs(conn: Any) -> list[SideInput]:
@@ -295,6 +318,11 @@ def _read_manifest(directory: Path) -> dict[str, Any]:
     return manifest
 
 
+def _optional_str(manifest: dict[str, Any], key: str) -> str | None:
+    value = manifest.get(key)
+    return None if value is None else str(value)
+
+
 def _read_sides(directory: Path) -> dict[int, float]:
     path = directory / "sides.csv"
     try:
@@ -355,9 +383,83 @@ def read_rounds(
                 run_id=int(manifest["run_id"]),
                 scale=scale,
                 log_troops=_read_sides(directory),
+                outcome_conditioning=str(manifest.get("outcome_conditioning", "covariate")),
+                design_hash=_optional_str(manifest, "design_hash"),
+                outcome_digest=_optional_str(manifest, "outcome_digest"),
+                params_digest=_optional_str(manifest, "params_digest"),
+                priors_digest=_optional_str(manifest, "priors_digest"),
+                refit_file=_optional_str(manifest, "refit_file"),
+                refit_sha256=_optional_str(manifest, "refit_sha256"),
             )
         )
     return rounds
+
+
+def check_round_design(rounds: Sequence[ImputedRound], design_hash: str) -> None:
+    """Refuse substantive rounds drawn against a different structural design.
+
+    A round from an outcome-conditioned impute run was accepted against that
+    run's own outcome-model fit, indexed by that run's battles, sides and
+    generals. Fitting it on a design with another structure would pair
+    troop values with the wrong outcomes. Covariate-mode rounds carry no such
+    dependence and pass.
+
+    Args:
+        rounds: The rounds read from disk.
+        design_hash: :func:`pipeline.modelers.design.structural_hash` of the
+            model stage's own design.
+
+    Raises:
+        ValueError: If a substantive round has no hash or a different one.
+    """
+    for rnd in rounds:
+        if rnd.outcome_conditioning != "substantive":
+            continue
+        if rnd.design_hash != design_hash:
+            raise ValueError(
+                f"imputed round {rnd.index} was conditioned on the outcome model "
+                f"(outcome_conditioning=substantive) against design {rnd.design_hash}, but the "
+                f"model stage's design hashes to {design_hash}: the battles, sides or generals "
+                "differ. Re-run impute on the same data and design parameters."
+            )
+
+
+def warn_round_digests(
+    rounds: Sequence[ImputedRound], outcome_digest: str, params_digest: str
+) -> list[str]:
+    """Warn when substantive rounds were conditioned on other outcomes or params.
+
+    Not a refusal: a changed classify run or prior can be intended (a
+    sensitivity fit), but the rounds then carry a theta the model stage would
+    not estimate, which the reader should know.
+
+    Args:
+        rounds: The rounds read from disk.
+        outcome_digest: :func:`pipeline.modelers.design.outcome_digest` of the
+            model stage's design.
+        params_digest: :func:`pipeline.modelers.config.model_params_digest` of
+            the model stage's parameters.
+
+    Returns:
+        The names of the digests that mismatched (``outcome``, ``params``).
+    """
+    mismatched: list[str] = []
+    substantive = [r for r in rounds if r.outcome_conditioning == "substantive"]
+    for name, expected, got in (
+        ("outcome", outcome_digest, {r.outcome_digest for r in substantive}),
+        ("params", params_digest, {r.params_digest for r in substantive}),
+    ):
+        # A missing digest (an older manifest) counts as a mismatch: nothing vouches for it.
+        if substantive and got != {expected}:
+            mismatched.append(name)
+            logger.warning(
+                f"imputed_rounds_{name}_digest_mismatch",
+                expected=expected,
+                found=sorted(str(g) for g in got),
+                hint="the rounds were conditioned on a different outcome-model fit setup "
+                "than this stage uses; re-run impute unless this is intended",
+            )
+    return mismatched
 
 
 def check_round_provenance(rounds: Sequence[ImputedRound], expected_run_id: int | None) -> int:
