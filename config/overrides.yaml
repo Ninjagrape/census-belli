@@ -3728,3 +3728,102 @@ entries:
     source: "Wikipedia, 'Battle of Dara', infobox (plain text 'John son of Nicetas') and section on deployment ('the Byzantine right mirrored this arrangement under John son of Nicetas')"
     note: "resolve linked the mention to John the Sanguinary (Q704662, nephew of Vitalian, active in Italy 537-553) by corpus_fuzzy score 90, sharing only the given name. The article never links John son of Nicetas and the patronymic marks a different man. Unlinked so Dara (530) is not credited to Q704662."
     reviewed: {by: claude-opus, "on": 2026-11-21}
+
+  # --- refit 12 (historiography review of run 206, approved 2026-11-26) ---
+  - id: ov-0741
+    kind: attribution
+    target: {battle: Battle_of_Venta_del_Pozo-9a6b40cf70, side: United Kingdom}
+    value:
+      - {general: Q607265, role: field_commander, rank: 0, weight: 0.85}
+      - {general: Q131691, role: theatre_commander, rank: 1, weight: 0.15}
+    source: "Wikipedia, 'Battle of Venta del Pozo', lead, sections 'Forces' and 'Battle' (Cotton drew up the rearguard and planned the ambush; Wellington, 'arriving on the field', directed Halkett's squares; Cotton praised for 'coolness, judgment, and gallantry', citing Fortescue, History of the British Army vol. VIII pp. 597-601, and Glover 2001 p. 215); infobox note 'Participated in the second half of the battle'"
+    note: "The LLM split Cotton and Wellington 0.5/0.5 as co-field commanders. Cotton commanded the 2,800-man rearguard and fought the whole action; Wellington, the army commander, arrived late and only ordered the KGL squares to fire. Cotton field_commander 0.85, Wellington 0.15 as the superior who intervened (Kasserine ov-0051 pattern)."
+    reviewed: {by: lee, "on": 2026-11-26}
+
+  - id: ov-0742
+    kind: attribution
+    target: {battle: Battle_of_Philippi-fb6c60a2f0, side: Triumvirs}
+    value:
+      - {general: Q51673, role: field_commander, rank: 0, weight: 0.75}
+      - {general: Q1405, role: field_commander, rank: 0, weight: 0.25}
+    source: "Wikipedia, 'Battle of Philippi', sections 'Prelude' (Octavian delayed at Dyrrachium by 'ill-health ... throughout the Philippi campaign'; Antony arrived first and took the south of the Via Egnatia), 'First battle' (Octavian's camp captured, his couch cut to pieces, three legions lost standards; Antony defeated Cassius) and 'Second battle'; Goldsworthy, Antony and Cleopatra (2010) pp. 252-259; section 'Aftermath' ('highest point of Antony's career ... senior partner')"
+    note: "The LLM gave Octavian 0.4. He was ill, was absent from his tent when Brutus overran his camp, and his wing was routed on 3 October; Antony beat Cassius and was the senior partner. Octavian still held the northern wing in both battles and his men took Brutus's gates on 23 October, so 0.25 rather than a nominal share. Agrippa and Salvidienus are not on this side in the corpus. Confidence: medium. The article's Prelude/First battle sections, Goldsworthy as cited there, and a web search (livius.org, worldhistory.org and Britannica summaries all agree that Octavian lagged at Dyrrachium ill and Antony led the advance and beat Cassius) support the direction and rough size of the shift; the exact 0.75/0.25 is a judgement. Plutarch Brutus 41 and Appian BC 4.110 on the illness and the tent were not read directly."
+    reviewed: {by: lee, "on": 2026-11-26}
+
+  - id: ov-0743
+    kind: attribution
+    target: {battle: Operation_Northwind_1944-93fca5892a, side: Nazi Germany}
+    value:
+      - {general: Q57234, role: field_commander, rank: 0, weight: 0.55}
+      - {general: Q43067, role: field_commander, rank: 0, weight: 0.12}
+      - {general: Q61976, role: subordinate, rank: 1, weight: 0.25, reports_to: Q57234}
+      - {general: Q3483405, role: subordinate, rank: 1, weight: 0.08, reports_to: Q43067}
+    source: "Wikipedia, 'Operation Northwind', section 'Offensive' (Army Group G under Blaskowitz and Army Group Upper Rhine under Himmler launched the offensive; 'initial Nordwind attack was conducted by three corps of the German 1st Army of Army Group G'), section 'Objectives' (Himmler promised Strasbourg by 30 January); infobox commander list; Clarke and Smith, Riviera to the Rhine (CMH 1993), ch. XXVII (https://www.ibiblio.org/hyperwar/USA/USA-E-Riviera/USA-E-Riviera-27.html: Blaskowitz returned 22 Dec to command the attack; Obstfelder's First Army under Army Group G commanded the northern attack forces; Army Group Oberrhein created 10 Dec, independent of OB West; Rasp's Nineteenth Army under Army Group Oberrhein) and ch. XXVIII (https://www.ibiblio.org/hyperwar/USA/USA-E-Riviera/USA-E-Riviera-28.html: Himmler directed the supporting attack at Gambsheim and Sonnenwende; Rasp launched Sonnenwende near Rhinau on 7 Jan; Army Group Upper Rhine given operational control of the main attacking forces on 13 Jan, after surprise was lost)"
+    note: "The LLM gave Blaskowitz and Himmler 0.35 each. Nordwind proper was Army Group G's attack on US Seventh Army, carried out by Obstfelder's 1st Army; Himmler, a political appointee with no staff experience, commanded the separate Army Group Upper Rhine (the Colmar and Gambsheim side attacks), so he keeps a small co-command share. Checked in CMH chs. XXVII-XXVIII: Obstfelder commanded 1st Army under Blaskowitz; Rasp commanded 19th Army, which sat under Himmler's Army Group Upper Rhine and ran Sonnenwende (so reports_to Himmler). Confidence: medium. The chain of command and the ordering Blaskowitz > Obstfelder > Himmler > Rasp are sourced; Himmler 0.12 is defensible (his group was a supporting effort that gained the main forces only on 13 Jan, but it produced the Gambsheim bridgehead and Sonnenwende), though anything from 0.10 to 0.20 would be equally defensible. The exact numbers are judgement."
+    reviewed: {by: lee, "on": 2026-11-26}
+
+  - id: ov-0744
+    kind: attribution
+    target: {battle: Operation_Northwind_1944-93fca5892a, side: USA}
+    value:
+      - {general: Q562665, role: field_commander, rank: 0, weight: 0.36}
+      - {general: Q5343221, role: subordinate, rank: 1, weight: 0.22, reports_to: Q562665}
+      - {general: Q546000, role: theatre_commander, rank: 1, weight: 0.12}
+      - {general: Q81114, role: subordinate, rank: 1, weight: 0.20, reports_to: Q546000}
+      - {general: Q2035422, role: subordinate, rank: 2, weight: 0.10, reports_to: Q81114}
+    source: "Wikipedia, 'Operation Northwind', section 'Offensive' (offensive hit the 7th Army; 'U.S. VI Corps ... bore the brunt'; smaller attack against French positions south of Strasbourg) and infobox (Seventh Army: VI, XV, XXI Corps; French First Army: I and II Corps; casualties US 11,609, French 7,000); Clarke and Smith, Riviera to the Rhine (CMH 1993), ch. XXVII and XXVIII (ibiblio.org/hyperwar/USA/USA-E-Riviera/USA-E-Riviera-27.html and -28.html: Devers resisted Eisenhower's withdrawal order and approved the VI Corps pull-back to the Maginot Line and the hand-over of Strasbourg to French II Corps by 6 Jan; Patch shifted divisions between threats; Brooks held the Rhine, Lauterbourg and Vosges fronts and ordered the final withdrawal to the Moder; de Lattre moved French forces to Strasbourg on de Gaulle's order; Monsabert moved the 3rd Algerian Division from the Vosges to Strasbourg, II French Corps taking responsibility for the city's defence); Wikipedia, 'Jean de Lattre de Tassigny' (de Lattre took responsibility for defending Strasbourg on 5 Jan 1945 and held it)"
+    note: "Every LLM answer was unknown, so the side gave 0.2 each by default and no role credit. Patch's Seventh Army took the main blow (Brooks's VI Corps the brunt), Devers commanded 6th Army Group over both armies, de Lattre's First Army defended the French sector and Strasbourg (French casualties about 40% of the combined total). Monsabert's II Corps was the formation given the Strasbourg defence (CMH ch. XXVIII) and he moved the 3rd Algerian Division there, so a small share is supported; the Gambsheim bridgehead fighting itself was US VI Corps (79th Div, 12th Armored), not French, and the corps' Colmar attack came after 20 Jan. Weights changed slightly from the first draft to Patch 0.36 and Devers 0.12 (Devers' withdrawal and Strasbourg decisions were material). Confidence: medium. The roles and chain (Patch/Brooks in the US line, Devers over both armies, de Lattre/Monsabert for Strasbourg) are sourced; the exact weights are a judgement within a plausible range of a few points either way."
+    reviewed: {by: lee, "on": 2026-11-26}
+
+  - id: ov-0745
+    kind: side_polity
+    target: {battle: Operation_Northwind_1944-93fca5892a, side: USA}
+    value: Allies
+    source: "Wikipedia, 'Operation Northwind', infobox (combatant1: USA and Provisional Government of the French Republic; commanders Devers, Patch, Brooks, de Lattre, Monsabert)"
+    note: "The side is a US and French coalition (6th Army Group) labelled USA, with two French generals on it. Polity set to Allies, the string the corpus uses for Overlord and (ov-0021) the Bulge. The side label USA is an extract-owned key and stays; the override kinds cannot rename a label or split the side, only set polity."
+    reviewed: {by: lee, "on": 2026-11-26}
+
+  - id: ov-0746
+    kind: attribution
+    target: {battle: Battle_of_Chaeronea_338_BC-b468ea7b66, side: Macedon}
+    value:
+      - {general: Q130650, role: field_commander, rank: 0, weight: 0.75}
+      - {general: Q8409, role: subordinate, rank: 1, weight: 0.25, reports_to: Q130650}
+    source: "Diodorus 16.85-86; Wikipedia, 'Battle of Chaeronea (338 BC)', section 'Battle' ('Philip took command of the right wing of the Macedonian army and placed his 18-year-old son Alexander in command of the left wing, accompanied by a group of Philip's experienced generals'); Hammond and Cawkwell cited there on Alexander's role"
+    note: "Both were 0.5 unknown. Philip was king, commanded the army and its right wing; Alexander led the left wing under veteran generals and broke the Sacred Band. Philip 0.75, Alexander 0.25 as a subordinate wing commander."
+    reviewed: {by: lee, "on": 2026-11-26}
+
+  - id: ov-0747
+    kind: attribution
+    target: {battle: Battle_of_Chaeronea_338_BC-b468ea7b66, side: Athens}
+    value:
+      - {general: Q953858, role: field_commander, rank: 0, weight: 0.31}
+      - {general: Lysicles of Athens, role: field_commander, rank: 0, weight: 0.31}
+      - {general: Q3558554, role: field_commander, rank: 0, weight: 0.33}
+      - {general: Q117253, role: nominal, rank: 1, weight: 0.05}
+    source: "Wikipedia, 'Battle of Chaeronea (338 BC)', section on the opposing forces ('The Athenian contingent was led by the generals Chares and Lysicles, and the Thebans by Theagenes'; no overall allied commander is named); Demosthenes appears as the orator who proposed the Theban alliance; infobox lists Demosthenes, Chares, Lysicles and Theagenes together on the Athens side (so Theagenes is on this side as stored, though he led the separate Theban contingent); historyofwar.org, 'Battle of Chaeronea' (Thebans under Theagenes; Athenians under Stratocles, Lysicles and Chares; Chares and Lysicles appointed shortly before; divided command a cause of defeat; Lysicles condemned to death after the battle; Demosthenes carried the embassy to Thebes and was present at the battle but escaped); worldhistory.org 'Battle of Chaeronea' (figures of c. 10,000 Athenian and 12,000 Theban infantry appear in popular summaries, not in a primary source)"
+    note: "This side (not named in the request) is also all-unknown at 0.25 each, so it is included for the same reason. The allies had no overall commander; three contingent generals led. Checked: the infobox puts Theagenes on this side although he led the Theban contingent; Athens and Thebes supplied the majority of troops and held left and right respectively (Wikipedia, 'Battle of Chaeronea (338 BC)'). Contingent sizes are NOT established: Diodorus gives no breakdown and the 10,000 vs 12,000 figures in popular summaries are unsourced, so no source supports more than a near-even split. The Athenian share is divided between two generals on this side (a third, Stratocles, per historyofwar.org, is not on this side and cannot be added), so each gets a little under a third and Theagenes, sole general of the Thebans with the Sacred Band, a little over. Chares is not attested in the ancient battle narrative (historyofwar.org), a caveat that keeps his weight near-equal rather than lower. Demosthenes was a politician who served in the ranks, not a strategos, so nominal at 0.05. Confidence: medium for a near-even three-way split plus a nominal Demosthenes; the 0.31/0.31/0.33 figures are not more precise than that. Drop this entry if only the Macedonian side is wanted."
+    reviewed: {by: lee, "on": 2026-11-26}
+
+  - id: ov-0748
+    kind: attribution
+    target: {battle: Battle_of_Fahl-0c7717188d, side: Rashidun Caliphate}
+    value:
+      - {general: Q747731, role: field_commander, rank: 0, weight: 0.24}
+      - {general: Q26918, role: field_commander, rank: 0, weight: 0.24}
+      - {general: Q314781, role: field_commander, rank: 0, weight: 0.24}
+      - {general: Q3299394, role: subordinate, rank: 1, weight: 0.14}
+      - {general: Q22917037, role: subordinate, rank: 1, weight: 0.14}
+    source: "Wikipedia, 'Battle of Fahl', section 'Battle' (overall Muslim commander 'either Khalid ibn al-Walid, Amr ibn al-As, or Abu Ubayda ibn al-Jarrah, with Shurahbil ibn Hasana participating as a deputy commander'; in Sayf ibn Umar's version Abu Ubayda is overall commander, Abu l-Awar leads the Fahl contingent and Abu Ubayda defeats the Byzantine sortie), citing Donner, The Early Islamic Conquests (1981) pp. 130, 137, 142 and Kennedy (2007) p. 78 ('the course of the battle is not entirely clear'); Wikipedia, 'Muslim conquest of the Levant' (Khalid supreme commander in Syria from 634, probably replaced by Abu Ubayda after Yarmuk; Donner treats the transition as probable, not certain); local article wikitext Battle_of_Fahl-0c7717188d lines 33-75. Donner and Kennedy themselves were not accessible; their positions are taken from the article's citations"
+    note: "Five commanders at 0.2 each (LLM unknown); the first draft gave Abu Ubayda 0.40, Shurahbil 0.20, Abu l-Awar 0.15, Khalid 0.15, Amr 0.10 and rated it low. Revised after reading the article's sourcing: overall command cannot be settled from the sources. The Ibn Ishaq / al-Waqidi / al-Tanukhi tradition (Donner 1981 p. 130) names Khalid, Amr or Abu Ubayda as overall commander with Shurahbil as deputy; Sayf ibn Umar's tradition (Donner p. 137) makes Abu Ubayda overall commander with Abu l-A'war leading the Fahl contingent; Ibn A'tham has Khalid at Baalbek, not Fahl; Kennedy calls the course of the battle unclear. I found no modern scholar in what I could read who chooses between them. The honest weighting is therefore near-even among the three candidate overall commanders (0.24 each, all rank 0, none reporting to another), with the deputy and the contingent leader at 0.14 each (each is an attested lieutenant in exactly one tradition). This is deliberately flat, not a precise finding. Khalid's weight moves from the LLM's 0.20 to 0.24 (+0.04), and from 0.15 in the first draft (+0.09); a high Khalid rank should not be read as resting on this battle. Confidence: medium for 'cannot be settled, near-even split'; there is no medium-confidence basis for any more peaked split. Shurahbil and Abu l-Awar are rank 1 without reports_to because the traditions that make them subordinates disagree on to whom."
+    reviewed: {by: lee, "on": 2026-11-26}
+
+  - id: ov-0749
+    kind: attribution
+    target: {battle: Battle_of_Sacheon_1592-7b2f18843f, side: Joseon}
+    value:
+      - {general: Q50184, role: field_commander, rank: 0, weight: 0.90}
+      - {general: Q379659, role: subordinate, rank: 1, weight: 0.10, reports_to: Q50184}
+    source: "Wikipedia, 'Battle of Sacheon', sections 'Prelude' (Yi set sail with 26 warships, met Won Gyun at Noryang and 'ordered him to mop up stragglers after the battle') and 'The turtle ship' (Yi feigned withdrawal, drew the Japanese out, deployed the turtle ship); Hawley, The Imjin War (2005) pp. 200, 204"
+    note: "Yi Sun-sin and Won Gyun were 0.5 unknown. Yi planned and fought the action and was wounded in it; Won Gyun was ordered to a mopping-up role and is credited with no tactical act in the article. Yi 0.90, Won 0.10 (a small share rather than zero because his squadron joined the fleet). The 1598 Sacheon battle (id 932) is already attributed and needs nothing."
+    reviewed: {by: lee, "on": 2026-11-26}

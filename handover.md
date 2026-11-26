@@ -11,9 +11,20 @@ would otherwise get it wrong. Session narratives go in
 Code comments cite "handover §9.3" (a file in `docs/handover/`) and
 "handover-log §16" (a file in `docs/handover-log/`).
 
-Last updated: 2026-11-24 (refit 11 prep built and reviewed; see §000 "2026-11-24").
+Last updated: 2026-11-26 (refit 11 done and reviewed; see §000 "2026-11-26").
 
 ## 000. 2026-10-29/30: corpus3 seed, overrides ov-0101..0104, crawl
+
+- **2026-11-26 (resume here; handover-log §44 section 18.9). Refit 11 DONE and reviewed: run 206 is the current ranking, BMR PASS WITH NOTES, historiography publishable with fixes. Nothing running.**
+  - Refit 11 prep + the stored-side retry fix (classify.py `_load_stored_first_answers`, `_retry_stored_llm_sides`; unit 3045 pass, ruff and mypy clean) uncommitted on main. Worktrees, `wip/*` and `backup/pre-squash-*` branches removed (content on main).
+  - Run 206: convergence clean, held-out 0.673 (noise per BMR), report 11/11, 511 headline. Top 50 vs run 145: overlap 49 (Longstreet in at 49, Kilpatrick out to 52), top 15 identical. Retry: 112 all-unknown sides retried, 0 accepted (81 still unknown, 31 below the 0.6 bar); user kept the strict rule.
+  - Warnings: circularity gap 0.102 > 0.069 (BMR: per-step changes are noise, persistent ~0.08 is attenuation from impute uncongeniality, benign direction; keep the warning), 23 of top 50 outside main component, PPC defeat/victory.
+  - Backups: `..._20261124_pre_refit11.dump`, `..._20261125_post_reconcile11.dump`, `..._20261125_post_classify11.dump`. Logs `corpus3_refit11{a..f}`.
+  - **Next (refit 12 prep, pick with the user; list in §44 18.9):** log beta_force for observed-only fits, manual overrides (Venta del Pozo, Philippi, Nordwind, unattributed Chaeronea/Sacheon/Fahl/Warburg), model_dependent_rank threshold, the 31 near-miss retries, bound-only censoring diagnostic, per-fold evaluate metrics.
+  - Footgun: resolve can re-defer an answered request when a live Wikidata candidate text changes between runs (Hans Schäfer); answer and import again.
+  - **Refit 12 prep started (same day, uncommitted on main):** (1) evaluate records beta_force (mean, sd, fmi, between, n_rounds, mc_se) for baseline, noise floor, every variant and the observed_only companion (`sensitivity.py`), plus `scripts/sens_beta_force.py` (only those 4 fits, read-only DB; evaluate.py gained `build_sensitivity_inputs` / `prepare_evaluation`). Unit 3054 pass. (2) ov-0741..0749 applied (Venta del Pozo, Philippi, Nordwind x3, Chaeronea x2, Fahl even split, Sacheon 1592), reviewed by lee; ov-0750 Warburg held in `docs/handover-log/44-drafts/refit12_overrides_draft.yaml` until Savory/Fortescue is read.
+  - **Run 206 beta_force (5 rounds, `data/corpus3/evaluate/sens_beta_force_206.json`):** baseline 1,522 battles 0.621 (mc_se 0.068), noise floor 0.667 (0.033), observed_only 964 battles 0.873, observed_only_imputed_subset same 964 battles 0.873 (0.044). On both-measured battles imputation does not move beta; the drop to ~0.65 comes from the 558 battles with an imputed side (attenuation there, or selection: measured battles may differ). Supports candidate (2), log-ratio term in impute; decide with BMR.
+  - Three unrelated scripts (`arsht_reference.py`, `fit_inflation_prior.py`, `sole_commander_symmetry.py`) were reformatted by a worker's `ruff format`; user to decide whether to revert.
 
 - **2026-11-24 (resume here; handover-log §44 section 18.8). Refit 11 prep DONE, uncommitted on main; nothing running.**
   - Built: xWAR disclosure, circularity limit with B/m, Ledlie junk-label fallback, compound infobox stub splitting (Znaim, High Bridge), corrected bound-only disclosure, report flags thin_record / model_dependent_rank (+ `joint_comparator_ranks.csv` from the model stage), classify all-unknown retry with outcome-blind nudge. BMR: GO with changes, M1-M3 applied. Final unit suite 3040 pass, ruff and mypy clean. Integration not run (needs the live DB).

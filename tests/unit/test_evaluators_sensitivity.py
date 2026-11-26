@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from structlog.testing import capture_logs
 
 from pipeline.evaluators.sensitivity import (
+    VariantResult,
+    _beta_force_summary,
     run_sensitivity,
 )
 from pipeline.evaluators.target import round_x_diffs
@@ -252,6 +256,78 @@ def test_unconverged_baseline_marks_every_variant_without_refitting(
     assert [c["label"] for c in fitter.calls] == ["sens_baseline"]
     assert {v.status for v in result.variants} == {"not_converged"}
     assert result.baseline_table is None
+
+
+def test_beta_force_summary_reports_monte_carlo_error_of_the_pooled_mean() -> None:
+    fit = SimpleNamespace(
+        beta_force_mean=0.5,
+        beta_force_sd=0.1,
+        beta_force_fmi=0.2,
+        beta_force_between=0.04,
+        n_rounds=4,
+    )
+
+    summary = _beta_force_summary(fit)  # type: ignore[arg-type]
+
+    assert summary["mean"] == 0.5 and summary["sd"] == 0.1 and summary["fmi"] == 0.2
+    assert summary["between"] == 0.04 and summary["n_rounds"] == 4
+    assert summary["mc_se"] == pytest.approx(0.1)  # sqrt(0.04 / 4)
+
+
+def test_beta_force_summary_single_round_has_zero_mc_se() -> None:
+    # A single fit has no between-round variance, so its Monte Carlo error is 0.
+    fit = SimpleNamespace(
+        beta_force_mean=0.3,
+        beta_force_sd=0.05,
+        beta_force_fmi=0.0,
+        beta_force_between=0.0,
+        n_rounds=1,
+    )
+
+    summary = _beta_force_summary(fit)  # type: ignore[arg-type]
+
+    assert summary["n_rounds"] == 1 and summary["mc_se"] == 0.0
+
+
+def test_variant_result_summary_carries_beta_force_only_when_ok(tmp_path: Path) -> None:
+    spec = parse_variants(_inputs(tmp_path, _design()).params.sensitivity_variants)[0]
+    not_ok = VariantResult(spec, "not_converged", "did not converge", {}, 0.0)
+    ok = VariantResult(spec, "ok", None, {}, 0.0, beta_force={"mean": 0.5})
+
+    assert not_ok.summary()["beta_force"] is None
+    assert ok.summary()["beta_force"] == {"mean": 0.5}
+
+
+def test_beta_force_is_recorded_for_baseline_ok_variants_noise_floor_and_imputed_subset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _patch_sensitivity(monkeypatch, FakeFitter())
+    inputs = _inputs(tmp_path, _design())
+
+    with capture_logs() as logs:
+        result = run_sensitivity(inputs, parse_variants(inputs.params.sensitivity_variants))
+
+    summary = result.summary()
+    assert summary["baseline"]["beta_force"]["mean"] == 0.5
+    assert summary["baseline"]["beta_force"]["mc_se"] == pytest.approx(0.1)
+    assert summary["noise_floor"]["beta_force"]["n_rounds"] == 4
+    ok_variants = [v for v in result.variants if v.status == "ok"]
+    assert {v.spec.name for v in ok_variants} >= {"observed_only", "drop_low_quality"}
+    for v in ok_variants:
+        assert v.summary()["beta_force"] is not None, v.spec.name
+    observed = next(v for v in result.variants if v.spec.name == "observed_only")
+    assert observed.vs_imputed_subset is not None
+    assert observed.beta_force is not None  # kept through dataclasses.replace
+    assert result.imputed_subset is not None
+    assert result.imputed_subset.beta_force is not None
+    logged = {e["variant"] for e in logs if e["event"] == "evaluate_variant_beta_force"}
+    assert logged >= {
+        "baseline",
+        "noise_floor",
+        "observed_only",
+        "observed_only_imputed_subset",
+        "drop_low_quality",
+    }
 
 
 def _neutral(

@@ -6,6 +6,7 @@ import dataclasses
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from math import sqrt
 from typing import Any
 
 import numpy as np
@@ -165,6 +166,8 @@ class VariantResult:
         vs_imputed_subset: ``observed_only`` only: the same comparisons against
             its companion refit on the imputed rounds, which isolates the
             effect of imputation from the change of sample.
+        beta_force: The fit's pooled beta_force (see ``_beta_force_summary``),
+            only for ``ok``.
     """
 
     spec: VariantSpec
@@ -176,6 +179,7 @@ class VariantResult:
     vs_baseline: dict[str, Any] | None = None
     vs_published: dict[str, Any] | None = None
     vs_imputed_subset: dict[str, Any] | None = None
+    beta_force: dict[str, Any] | None = None
 
     def summary(self) -> dict[str, Any]:
         """The JSON-ready record for the report."""
@@ -191,6 +195,7 @@ class VariantResult:
             "vs_baseline": self.vs_baseline,
             "vs_published": self.vs_published,
             "vs_imputed_subset": self.vs_imputed_subset,
+            "beta_force": self.beta_force,
         }
 
 
@@ -232,6 +237,11 @@ class SensitivityResult:
                 "error": self.baseline_error,
                 "seconds": self.seconds,
                 "vs_published": self.baseline_vs_published,
+                "beta_force": (
+                    None
+                    if self.baseline is None or self.baseline.pooled is None
+                    else _beta_force_summary(self.baseline.pooled)
+                ),
             },
             "variants": [v.summary() for v in self.variants],
             IMPUTED_SUBSET_NAME: (
@@ -250,6 +260,31 @@ class _Outcome:
     score: np.ndarray | None
     counts: dict[str, Any]
     worst: dict[str, Any] | None
+
+
+def _beta_force_summary(fit: PooledFit) -> dict[str, float | int]:
+    """The pooled beta_force of one fit, with its Monte Carlo error.
+
+    Args:
+        fit: A pooled fit from ``fit_pooled``.
+
+    Returns:
+        ``mean``, ``sd``, ``fmi`` and ``between`` (the between-round variance),
+        ``n_rounds``, and ``mc_se``, the Monte Carlo error of the pooled mean
+        ``sqrt(between / n_rounds)``. ``mc_se`` is 0.0 for a single round, where
+        the between-round variance is not defined.
+    """
+    n_rounds = int(fit.n_rounds)
+    between = float(fit.beta_force_between)
+    mc_se = sqrt(max(between, 0.0) / n_rounds) if n_rounds > 1 else 0.0
+    return {
+        "mean": float(fit.beta_force_mean),
+        "sd": float(fit.beta_force_sd),
+        "fmi": float(fit.beta_force_fmi),
+        "between": between,
+        "n_rounds": n_rounds,
+        "mc_se": mc_se,
+    }
 
 
 def _comparisons(
@@ -529,6 +564,8 @@ def _finish(
     table = RankTable.of(outcome.design.general_ids, outcome.score, outcome.fit.skill_mean)
     top_n = inputs.params.top_n
     pub = inputs.published
+    beta_force = _beta_force_summary(outcome.fit)
+    logger.info("evaluate_variant_beta_force", variant=spec.name, **beta_force)
     return VariantResult(
         spec,
         STATUS_OK,
@@ -538,6 +575,7 @@ def _finish(
         table,
         _comparisons(base.ids, base.score, base.skill_mean, table, top_n),
         _comparisons(pub.general_ids, pub.score, pub.skill_mean, table, top_n),
+        beta_force=beta_force,
     )
 
 
@@ -612,7 +650,15 @@ def _noise_floor(
         }
     table = RankTable.of(inputs.design.general_ids, fit.score, fit.skill_mean)
     comparisons = _comparisons(base.ids, base.score, base.skill_mean, table, inputs.params.top_n)
-    return {"status": STATUS_OK, "message": None, **meta, **comparisons}
+    beta_force = _beta_force_summary(fit)
+    logger.info("evaluate_variant_beta_force", variant="noise_floor", **beta_force)
+    return {
+        "status": STATUS_OK,
+        "message": None,
+        **meta,
+        **comparisons,
+        "beta_force": beta_force,
+    }
 
 
 def _with_imputed_subset(
@@ -677,6 +723,7 @@ def run_sensitivity(
         skipped = [VariantResult(v, STATUS_NOT_CONVERGED, error, {}, 0.0) for v in variants]
         return SensitivityResult(baseline, error, None, None, skipped, seconds)
     base = RankTable.of(inputs.design.general_ids, fit.score, fit.skill_mean)
+    logger.info("evaluate_variant_beta_force", variant="baseline", **_beta_force_summary(fit))
     pub = inputs.published
     vs_pub = _comparisons(pub.general_ids, pub.score, pub.skill_mean, base, inputs.params.top_n)
     results = [_run_variant(v, inputs, baseline, base) for v in variants]

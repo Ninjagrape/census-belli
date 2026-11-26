@@ -275,6 +275,60 @@ def _counts(prep: _Prepared) -> dict[str, Any]:
     }
 
 
+def build_sensitivity_inputs(
+    conn: Any, prep: _Prepared, mp: ModelParams, params: EvaluateParams
+) -> SensitivityInputs:
+    """Bundle the prepared run into the inputs ``run_sensitivity`` takes.
+
+    Shared by the stage and by standalone sensitivity scripts, so both fit the
+    same design on the same rounds. The lazy loaders only read the database.
+
+    Args:
+        conn: Open database connection, read from lazily.
+        prep: The prepared target run.
+        mp: Model parameters.
+        params: Evaluate parameters.
+
+    Returns:
+        The sensitivity inputs.
+    """
+    return SensitivityInputs(
+        prep.design,
+        prep.sides,
+        prep.rounds,
+        prep.x_diffs,
+        mp,
+        params,
+        prep.measured,
+        lambda: load_battle_quality(conn),
+        prep.published,
+        lambda: _load_neutral(conn, Path(params.reconcile_root)),
+        lambda: read_imputed_side_ids(
+            Path(mp.imputed_root),
+            mp.scale,
+            [r.index for r in prep.rounds[: params.sensitivity_rounds]],
+        ),
+    )
+
+
+def prepare_evaluation(
+    conn: Any, spec_params: Mapping[str, Any], ctx: StageContext
+) -> tuple[EvaluateParams, ModelParams, _Prepared | None]:
+    """Build the evaluate and model parameters and load the target run.
+
+    Args:
+        conn: Open database connection.
+        spec_params: The ``params`` mapping of ``agents/evaluate.yaml``.
+        ctx: Stage context (``limit`` subsets the sides).
+
+    Returns:
+        ``(params, mp, prep)``; ``prep`` is None when evaluation must not proceed.
+    """
+    params = EvaluateParams.from_mapping(dict(spec_params))
+    mp = load_eval_model_params(params)
+    return params, mp, _prepare(conn, mp, ctx)
+
+
 def _evaluate(
     conn: Any,
     prep: _Prepared,
@@ -288,23 +342,7 @@ def _evaluate(
     design, published = prep.design, prep.published
     with _timed(timings, "cv"):
         cv = run_cross_validation(design, prep.x_diffs, mp, params, prep.measured)
-    inputs = SensitivityInputs(
-        design,
-        prep.sides,
-        prep.rounds,
-        prep.x_diffs,
-        mp,
-        params,
-        prep.measured,
-        lambda: load_battle_quality(conn),
-        published,
-        lambda: _load_neutral(conn, Path(params.reconcile_root)),
-        lambda: read_imputed_side_ids(
-            Path(mp.imputed_root),
-            mp.scale,
-            [r.index for r in prep.rounds[: params.sensitivity_rounds]],
-        ),
-    )
+    inputs = build_sensitivity_inputs(conn, prep, mp, params)
     with _timed(timings, "sensitivity"):
         sens = run_sensitivity(inputs, parse_variants(params.sensitivity_variants))
     with _timed(timings, "expert_comparison"):
@@ -367,9 +405,7 @@ def _run_body(
     ctx: StageContext,
     severities: Mapping[str, str] | None = None,
 ) -> None:
-    params = EvaluateParams.from_mapping(spec_params)
-    mp = load_eval_model_params(params)
-    prep = _prepare(conn, mp, ctx)
+    params, mp, prep = prepare_evaluation(conn, spec_params, ctx)
     if prep is None:
         return
     logger.info(

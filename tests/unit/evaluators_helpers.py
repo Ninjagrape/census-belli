@@ -104,7 +104,15 @@ def _published(design: ModelDesign) -> PublishedRun:
 def _pooled(design: ModelDesign) -> SimpleNamespace:
     ids = design.general_ids.astype(float)
     return SimpleNamespace(
-        score=-ids, skill_mean=-ids / 2, realised_mean=-ids * 3, rank=np.arange(ids.size)
+        score=-ids,
+        skill_mean=-ids / 2,
+        realised_mean=-ids * 3,
+        rank=np.arange(ids.size),
+        beta_force_mean=0.5,
+        beta_force_sd=0.1,
+        beta_force_fmi=0.2,
+        beta_force_between=0.04,
+        n_rounds=4,
     )
 
 
@@ -221,5 +229,10 @@ def _patch_sensitivity(monkeypatch: pytest.MonkeyPatch, fitter: FakeFitter) -> N
             score=-design.general_ids.astype(float) * kw["replacement_percentile"],
             skill_mean=-design.general_ids.astype(float),
             realised_mean=design.general_ids.astype(float),
+            beta_force_mean=0.5,
+            beta_force_sd=0.1,
+            beta_force_fmi=0.2,
+            beta_force_between=0.04,
+            n_rounds=4,
         ),
     )

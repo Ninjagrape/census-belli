@@ -14,9 +14,7 @@ Two rules that override the momentum to just keep building:
 1. **Verify before trusting.** Run the verification commands in `handover.md` §1 and confirm the state matches before building on it. Files change between sessions, sometimes from other agents working in parallel.
 2. **Never report a stage green on unit tests alone.** Most verification gates in this project need a live Postgres. Say explicitly what you verified and what you could not. A passing fixture suite has already hidden a systematic bug that would have corrupted the published ranking (see `docs/handover/04-the-lesson.md`).
 
-Before you finish a session, update `handover.md` so the next one starts where you stopped.
-
-**Every handover update is a checkpoint.** Once the step is done, end the reply with a ready-to-paste prompt for a fresh session in one code block (the §7 step, the one `docs/handover/` file it needs, anything still running) and tell the user to `/clear` and paste it. Long sessions re-send their whole context every turn, so starting fresh at checkpoints is the cheapest habit this project has. A PostToolUse hook (`.claude/hooks/checkpoint_prompt.py`, wired in `.claude/settings.local.json`) reminds you when `handover.md` is written.
+**Resume prompts here** name the §7 step, the one `docs/handover/` file it needs, and anything still running. A PostToolUse hook (`.claude/hooks/checkpoint_prompt.py`, wired in `.claude/settings.local.json`) reminds you when `handover.md` is written.
 
 ## How to work: Opus leads, subagents build
 
@@ -29,7 +27,6 @@ The team works like an engineering team: Opus is the manager and architect, Sonn
 - Design and statistical decisions: schema changes, model structure, priors, attribution logic, anything that changes what the ranking means. Write the design down (in the brief or in `handover.md`) before an agent implements it.
 - Writing each agent's brief, reviewing what comes back, and integrating it.
 - Deciding what verification proves a stage, and judging the results. A Haiku agent runs the commands against the live database and reports raw output; Opus reads that output itself rather than trusting a worker's summary (the rules above still apply, and an agent's "tests pass" is a claim to check, not a result).
-- Updating `handover.md` at the end of the session.
 
 **Lighter models do the scoped work.** Pick the cheapest model that can do the task well:
 
@@ -52,8 +49,6 @@ The team works like an engineering team: Opus is the manager and architect, Sonn
 **Running agents.**
 - Launch independent tasks in parallel. Give agents that write code in parallel `isolation: "worktree"` so they cannot clobber each other.
 - Run the project reviewers as gates: `bayesian-model-reviewer` after any change to reconcile, impute, model, or WAR pooling code; `historiography-reviewer` after running extract, resolve, reconcile, or classify on real data.
-- Agents never commit or push (see Git below).
-
 - Only one agent at a time may run the integration suite against `DATABASE_URL`: every module fixture rebuilds the schema (`docs/handover/05-footguns.md`). Tell every other agent not to touch the database.
 
 **Do it inline instead** only when delegating costs more than it saves: answering a question, reading code to make a design decision, or editing documentation such as this file, `handover.md`, `TODO.md` and agent specs. Code changes, however small, go to a worker.

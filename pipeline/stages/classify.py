@@ -229,7 +229,7 @@ def _manual_type_decisions(matches: list[ManualBattleType]) -> list[BattleTypeDe
 
 def _deterministic_roles(
     groups: list[SideGroup],
-) -> tuple[dict[int, list[RoleDecision]], list[SideGroup]]:
+) -> tuple[dict[int, list[RoleDecision]], list[SideGroup], list[SideGroup]]:
     """Apply the deterministic role rule to every side.
 
     Args:
@@ -238,23 +238,28 @@ def _deterministic_roles(
     Returns:
         Decisions keyed by ``side_id``, and the sides whose decision was the
         spec's ``default_split`` fallback on every commander -- exactly the
-        sides :func:`build_pending_role_requests` and the LLM step consider.
+        sides :func:`build_pending_role_requests` and the LLM step consider,
+        and the sides whose every commander is already stored as ``llm``
+        (skipped by the rule, kept so the all-unknown retry can still see them).
     """
     decisions: dict[int, list[RoleDecision]] = {}
     pending: list[SideGroup] = []
+    stored_llm: list[SideGroup] = []
     for side in groups:
         if side.commanders and all(c.attribution_method == "llm" for c in side.commanders):
             # Already read by the LLM on an earlier run. Its roles now look
             # consistent, so the deterministic rule would recompute them from
             # the fixed weight table and relabel them rule_roles -- replacing
             # the model's judgement of the article with a constant. Leave the
-            # rows exactly as they are; nothing is written for this side.
+            # rows exactly as they are; nothing is written for this side
+            # unless the all-unknown retry later replaces its answer.
+            stored_llm.append(side)
             continue
         side_decisions = classify_side_roles(side)
         decisions[side.side_id] = side_decisions
         if side_decisions and all(d.attribution_method == "default_split" for d in side_decisions):
             pending.append(side)
-    return decisions, pending
+    return decisions, pending, stored_llm
 
 
 def _load_article(
@@ -372,7 +377,7 @@ def build_pending_role_requests(
         ``side_id`` order.
     """
     groups = load_side_groups(conn)
-    _decisions, pending = _deterministic_roles(groups)
+    _decisions, pending, _stored = _deterministic_roles(groups)
     slugs = load_battle_source_slugs(conn)
     # A side a manual attribution overrides is never read by the LLM, so it
     # must not be exported for one either.
@@ -429,7 +434,7 @@ def build_pending_sole_commander_requests(
         attribution overrides, in ``side_id`` order.
     """
     groups = load_side_groups(conn)
-    decisions, _pending = _deterministic_roles(groups)
+    decisions, _pending, _stored = _deterministic_roles(groups)
     slugs = load_battle_source_slugs(conn)
     manual_ids = overridden_side_ids(_spec_entries(spec), groups, slugs)
     sole = [
@@ -583,6 +588,77 @@ def _fetch_answer(
         temperature=request.temperature,
     )
     return response.data if response.ok else None
+
+
+def _load_stored_first_answers(
+    pairs: list[tuple[SideGroup, LLMRequest]],
+    conn: Any,
+    *,
+    provider: str,
+    model: str,
+) -> tuple[dict[int, list[RoleDecision]], int]:
+    """Recover the first-round answer of sides already stored as ``llm``.
+
+    Cache only, in both modes: the stored side was answered on an earlier run,
+    so its first request is never re-sent or exported. Going through
+    ``apply_llm_classification`` rather than the DB rows keeps the
+    ``not_a_person`` reasons the database does not store.
+
+    Args:
+        pairs: ``(side, request)`` pairs built exactly like the first round, so
+            the hash matches the original request.
+        conn: An open database connection, for the cache lookup.
+        provider: ``params.llm_provider``, for the hash.
+        model: ``params.llm_model``, for the hash.
+
+    Returns:
+        Decisions by ``side_id`` for every side whose first answer was cached,
+        and how many sides had none.
+    """
+    first: dict[int, list[RoleDecision]] = {}
+    missing = 0
+    for side, request in pairs:
+        cached = find_completed_call(conn, request_hash(request, provider, model))
+        if cached is None:
+            # Most likely the side's prompt changed since it was answered.
+            missing += 1
+            logger.info(
+                "classify_retry_first_answer_missing",
+                battle_id=side.battle_id,
+                side_id=side.side_id,
+            )
+            continue
+        first[side.side_id] = apply_llm_classification(side, cached)
+    return first, missing
+
+
+def _retry_stored_llm_sides(
+    pairs: list[tuple[SideGroup, LLMRequest]],
+    conn: Any,
+    spec: dict[str, Any],
+    **retry_kwargs: Any,
+) -> tuple[dict[int, list[RoleDecision]], int]:
+    """Run the all-unknown retry over sides already stored as ``llm``.
+
+    Args:
+        pairs: First-round-identical ``(side, request)`` pairs for the stored sides.
+        conn: An open database connection, for the cache lookups.
+        spec: The loaded ``agents/classify.yaml``.
+        **retry_kwargs: Passed to :func:`_retry_unknown_sides`.
+
+    Returns:
+        Decisions by ``side_id`` for only the sides whose retry was accepted,
+        so every other stored side stays out of the write and keeps its rows,
+        and the number of sides with no cached first answer.
+    """
+    first, missing = _load_stored_first_answers(
+        pairs, conn, provider=retry_kwargs["provider"], model=retry_kwargs["model"]
+    )
+    resolved = dict(first)
+    _retry_unknown_sides(pairs, resolved, conn, spec, **retry_kwargs)
+    # An accepted retry replaces the list object, so identity marks it.
+    accepted = {sid: d for sid, d in resolved.items() if d is not first[sid]}
+    return accepted, missing
 
 
 def _retry_unknown_sides(
@@ -1265,7 +1341,7 @@ def _run(spec: dict[str, Any], ctx: StageContext, conn: Any) -> StageOutcome | N
     counts.sides_processed = len(groups)
     slugs = load_battle_source_slugs(conn)
 
-    decisions_by_side, pending = _deterministic_roles(groups)
+    decisions_by_side, pending, stored_llm = _deterministic_roles(groups)
 
     # After the rule pass, so the override has the last word, and before the
     # request pairs are built, so an overridden side never costs an LLM call.
@@ -1274,9 +1350,15 @@ def _run(spec: dict[str, Any], ctx: StageContext, conn: Any) -> StageOutcome | N
         decisions_by_side[manual.side.side_id] = manual.decisions
     manual_side_ids = {m.side.side_id for m in manual_sides}
     pending = [side for side in pending if side.side_id not in manual_side_ids]
+    stored_llm = [side for side in stored_llm if side.side_id not in manual_side_ids]
 
     battle_urls = load_battle_wikipedia_urls(conn)
     pairs = _build_request_pairs(pending, battle_urls, raw_root, spec, excerpt_max_chars, slugs)
+    # Same builder and args as the first round, so each request hashes to its
+    # cached original answer.
+    stored_pairs = _build_request_pairs(
+        stored_llm, battle_urls, raw_root, spec, excerpt_max_chars, slugs
+    )
 
     service = LazyService(
         None
@@ -1302,20 +1384,21 @@ def _run(spec: dict[str, Any], ctx: StageContext, conn: Any) -> StageOutcome | N
         defender_flags=llm_defenders,
     )
     if not ctx.dry_run:
-        _retry_unknown_sides(
-            pairs,
-            resolved,
-            conn,
-            spec,
-            llm_mode=llm_mode,
-            provider=provider,
-            model=model,
-            service=service,
-            counts=counts,
-            offline=offline,
-            defender_flags=llm_defenders,
-            min_confidence=min_confidence,
-        )
+        retry_kwargs: dict[str, Any] = {
+            "llm_mode": llm_mode,
+            "provider": provider,
+            "model": model,
+            "service": service,
+            "counts": counts,
+            "offline": offline,
+            "defender_flags": llm_defenders,
+            "min_confidence": min_confidence,
+        }
+        _retry_unknown_sides(pairs, resolved, conn, spec, **retry_kwargs)
+        accepted, first_missing = _retry_stored_llm_sides(stored_pairs, conn, spec, **retry_kwargs)
+        resolved.update(accepted)
+        if first_missing:
+            logger.info("classify_retry_first_missing", sides=first_missing)
     decisions_by_side.update(resolved)
 
     superior_weight = float(params.get("superior_weight", _DEFAULT_SUPERIOR_WEIGHT))
@@ -1398,7 +1481,7 @@ def _run(spec: dict[str, Any], ctx: StageContext, conn: Any) -> StageOutcome | N
     # which beats the model's reading, and the writer only fills NULLs.
     counts.defenders_set = write_defender_flags(conn, _siege_defender_flags(conn))
     counts.defenders_set += write_defender_flags(
-        conn, _usable_llm_defender_flags(llm_defenders, pairs)
+        conn, _usable_llm_defender_flags(llm_defenders, pairs + stored_pairs)
     )
 
     report.write(processed_root)

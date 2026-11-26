@@ -225,3 +225,105 @@ def test_counter_names_are_reported() -> None:
     names = ClassifyCounts().as_dict()
     for key in ("unknown_sides_retried", "unknown_retry_accepted", "unknown_retry_rejected"):
         assert names[key] == 0
+
+
+# Sides already stored as llm: the deterministic rule skips them, so the retry
+# must reach them through the cache-only first lookup.
+def _stored_side() -> SideGroup:
+    side = _side()
+    return SideGroup(
+        battle_id=side.battle_id,
+        side_id=side.side_id,
+        side_label=side.side_label,
+        battle_name=side.battle_name,
+        year_astronomical=side.year_astronomical,
+        commanders=tuple(
+            CommanderRow(
+                bc_id=c.bc_id,
+                battle_id=c.battle_id,
+                side_id=c.side_id,
+                general_id=c.general_id,
+                name=c.name,
+                attribution_method="llm",
+            )
+            for c in side.commanders
+        ),
+    )
+
+
+def _stored_retry(
+    monkeypatch: pytest.MonkeyPatch,
+    first: dict[str, Any] | None,
+    retry: dict[str, Any] | None,
+) -> tuple[dict[int, list[RoleDecision]], int, ClassifyCounts, _Offline, list[str]]:
+    side = _stored_side()
+    request = build_role_request(side, "Pell and Dunn fought.", SPEC)
+    first_hash = request_hash(request, *KEY)
+    retry_hash = request_hash(build_retry_request(request, SPEC), *KEY)
+    looked_up: list[str] = []
+
+    def fake_find(_conn: Any, digest: str) -> dict[str, Any] | None:
+        looked_up.append(digest)
+        return {first_hash: first, retry_hash: retry}.get(digest)
+
+    monkeypatch.setattr(classify_stage, "find_completed_call", fake_find)
+    counts = ClassifyCounts()
+    offline = _Offline()
+    accepted, missing = classify_stage._retry_stored_llm_sides(
+        [(side, request)],
+        object(),
+        SPEC,
+        llm_mode="offline",
+        provider=KEY[0],
+        model=KEY[1],
+        service=classify_stage.LazyService(None),
+        counts=counts,
+        offline=offline,
+        defender_flags=None,
+        min_confidence=float(SPEC["params"]["sole_commander_min_confidence"]),
+    )
+    return accepted, missing, counts, offline, [d for d in looked_up if d == first_hash]
+
+
+def test_stored_side_is_returned_separately_from_pending() -> None:
+    fresh = _side()
+    decisions, pending, stored = classify_stage._deterministic_roles([fresh, _stored_side()])
+    assert [s.side_id for s in stored] == [1]
+    # Same side_id in both only because the fixture reuses it; the stored one writes nothing.
+    assert len(decisions) == 1 and [s.side_id for s in pending] == [1]
+
+
+def test_stored_all_unknown_side_with_accepted_retry_is_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    accepted, missing, counts, offline, _ = _stored_retry(monkeypatch, ALL_UNKNOWN, GOOD)
+    assert [d.command_role for d in accepted[1]] == ["field_commander", "subordinate"]
+    assert all(d.reason.startswith("retry: ") for d in accepted[1])
+    assert (counts.unknown_sides_retried, counts.unknown_retry_accepted) == (1, 1)
+    assert missing == 0 and not offline.requests
+
+
+def test_stored_side_retry_cache_miss_is_deferred_not_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    accepted, _, counts, offline, _ = _stored_retry(monkeypatch, ALL_UNKNOWN, None)
+    assert accepted == {}
+    assert len(offline.requests) == 1
+    assert offline.requests[0].user.endswith(SPEC["command_role_retry_nudge"].strip())
+    assert counts.unknown_sides_retried == 1 and counts.unknown_retry_accepted == 0
+
+
+def test_stored_side_with_resolved_answer_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    accepted, _, counts, offline, _ = _stored_retry(monkeypatch, GOOD, GOOD)
+    assert accepted == {} and not offline.requests
+    assert counts.unknown_sides_retried == 0
+
+
+def test_stored_side_without_cached_first_answer_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    accepted, missing, counts, offline, looked_up = _stored_retry(monkeypatch, None, GOOD)
+    assert accepted == {} and missing == 1
+    # The first request is never exported, only looked up.
+    assert not offline.requests and len(looked_up) == 1
+    assert counts.unknown_sides_retried == 0

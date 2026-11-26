@@ -933,3 +933,56 @@ c:\ vs C:/), patches applied to main's working tree.
 BMR on the set: GO with changes; M1-M3 applied. L3 (expected-WAR sentence
 omits the density weight) left: the "Total WAR is density-weighted"
 disclosure already says it.
+
+### 18.9 Refit 11 results and reviews (2026-11-24/26)
+
+- Run from extract (logs `corpus3_refit11a..f`). Extract 505 s. Resolve
+  deferred 3 (Hans Schäfer NEW_ENTITY, Mago Q5393550, Peter Mayr Q876067;
+  Haiku); Schäfer re-deferred once because a live Wikidata occupation
+  changed the request hash. Reconcile 3 h 36 min, pass. Classify deferred 7
+  (Sonnet; Znaim Marmont 0.45 / Napoleon 0.3 supreme / Masséna 0.25, High
+  Bridge Read 0.6 / Humphreys 0.4).
+- Post-resolve checks pass: Ledlie general 2546 "James H. Ledlie"; stub 2473
+  has no battle_commanders rows (orphan generals row remains); no split
+  mention resolves to a non-human (BMR L2 closed).
+- **Retry bug found and fixed:** the 6b retry never reached sides already
+  stored as `llm` (`_deterministic_roles` skips them), so 0 retries ran.
+  Fix in `stages/classify.py`: `_deterministic_roles` returns stored-llm
+  sides; `_load_stored_first_answers` reads their cached first answer
+  (cache-only, logs `classify_retry_first_answer_missing`);
+  `_retry_stored_llm_sides` runs the unchanged `_retry_unknown_sides` and
+  keeps only accepted sides. 5 unit tests. BMR: correct, same M2 rule, no
+  leak, no double count.
+- Retry outcome: 112 retried, **0 accepted** (81 still all-unknown, 31 below
+  0.6). User kept the strict rule; the 2x2 is empty. sides_unattributed 68,
+  as refit 10.
+- Impute 44 min, model 3 h 9 min (pooled run 164 rounds, reported 206),
+  evaluate 4 h 39 min, report 9 s; all pass. Held-out 0.673 (0.687),
+  calibration 0.203, cv 5/5, stability pass, named checks 2/2, report 11/11,
+  511 headline. thin_record: Marcellus, Pellew, Leo Phokas, Archduke John,
+  Kray, Broglie. model_dependent_rank: none (max top-50 gap 43, Sayf
+  al-Dawla 348 pooled 45 / joint 88).
+- Top 50 vs run 145: overlap 49, Longstreet 51 -> 49, Kilpatrick 48 -> 52,
+  top 15 identical, no top-50 move >= 8.
+- **BMR: PASS WITH NOTES, run 206 fit to publish, no must-fix.** Circularity
+  gap 0.102 (limit 0.069): joint beta flat 0.773 / 0.775 / 0.771, pooled
+  0.712 / 0.695 / 0.668; paired step vs run 145 -0.027 (se 0.018), noise.
+  The persistent ~0.08 is attenuation from impute uncongeniality (impute
+  conditions troops on the side's outcome, not the log troop ratio);
+  benign direction, no leak. Held-out drop is 19 of 1,408 battles, inside
+  noise; Brier/log/RPS unchanged.
+- **Historiography: publishable with fixes**, all 18.8 fixes confirmed, no
+  infobox split regression. Open: Burnside xWAR (disclosed); Venta del Pozo
+  Wellington/Cotton 0.5 each (wrong), Philippi Octavian 0.4 generous,
+  Nordwind Himmler = Blaskowitz and French generals on the "USA" side;
+  Chaeronea, Sacheon, Fahl, Warburg unattributed; Marcellus 13th on 5
+  battles (3 Nola rows, Livy-only); Khalid 2nd rests on late Arabic sources.
+- **Refit 12 candidates:** (1) log beta_force for `sens_observed_only` and
+  `sens_observed_only_imputed_subset` (observed ~0.77 means the gap is
+  imputation); (2) if so, a log-ratio term in impute or a disclosure;
+  (3) show the circularity gap in MC-error units, keep the limit;
+  (4) per-fold accuracy and Brier in evaluate; (5) the 31 near-miss
+  retries; bound-only censoring diagnostic (18.8 item 5); (6) manual
+  overrides for the splits and unattributed sides above, Nordwind polity
+  label; (7) model_dependent_rank threshold lower or relative; (8)
+  source-dependence caveat for Marcellus and Khalid.

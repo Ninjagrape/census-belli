@@ -168,9 +168,9 @@ def load_gold_sides(
     """
     cases = {r["case_id"]: r for r in _read_jsonl(gold_dir / "candidates.jsonl")}
     outcomes = {r["case_id"]: r.get("outcome") for r in _read_jsonl(gold_dir / "outcomes.jsonl")}
-    requests: Mapping[str, Mapping[str, Any]] = json.loads(
-        request_map.read_text(encoding="utf-8")
-    )["requests"]
+    requests: Mapping[str, Mapping[str, Any]] = json.loads(request_map.read_text(encoding="utf-8"))[
+        "requests"
+    ]
     sides: list[RoutedSide] = []
     for path in sorted(responses_dir.glob("*.jsonl")):
         for row in _read_jsonl(path):

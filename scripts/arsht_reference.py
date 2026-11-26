@@ -1149,9 +1149,7 @@ def _manifest(
             "| Battle | Arsht | Wikidata |",
             "|---|---|---|",
         ]
-        lines += [
-            f"| {r['battle']} | {r['arsht_year']} | {r['year']} |" for r in disagreements
-        ]
+        lines += [f"| {r['battle']} | {r['arsht_year']} | {r['year']} |" for r in disagreements]
         lines.append("")
     disambiguated = [r for r in battles.values() if r.get("disambiguated_from")]
     still_ambiguous = [r for r in battles.values() if r.get("is_disambiguation")]
@@ -1167,9 +1165,7 @@ def _manifest(
             "| Arsht's title | Article actually meant |",
             "|---|---|",
         ]
-        lines += [
-            f"| {r['disambiguated_from']} | {r['canonical_title']} |" for r in disambiguated
-        ]
+        lines += [f"| {r['disambiguated_from']} | {r['canonical_title']} |" for r in disambiguated]
         lines.append("")
         if still_ambiguous:
             lines += [
@@ -1194,9 +1190,7 @@ def _manifest(
         ]
     else:
         missing_titles = sorted(name for name, t in titles.items() if not t["exists"])
-        redirected = sorted(
-            name for name, t in titles.items() if t["redirected"] and t["exists"]
-        )
+        redirected = sorted(name for name, t in titles.items() if t["redirected"] and t["exists"])
         lines += [
             f"- Resolved: {len(titles) - len(missing_titles)} of {len(titles)}",
             f"- Redirected to a different title: {len(redirected)}",
@@ -1274,9 +1268,7 @@ def write_seed_config(battles: dict[str, dict[str, Any]], path: Path) -> int:
         )
 
     by_url: dict[str, dict[str, Any]] = {}
-    for record in sorted(
-        verified, key=lambda r: (r["year"] is None, r["year"] or 0, r["battle"])
-    ):
+    for record in sorted(verified, key=lambda r: (r["year"] is None, r["year"] or 0, r["battle"])):
         by_url.setdefault(str(record["url"]), record)
 
     header = [
@@ -1370,8 +1362,11 @@ def main(argv: list[str] | None = None) -> int:
             if args.verify_titles:
                 titles = resolve_titles(client, names)
                 canonical = sorted(
-                    {str(record["canonical_title"]) for record in titles.values()
-                     if record["exists"]}
+                    {
+                        str(record["canonical_title"])
+                        for record in titles.values()
+                        if record["exists"]
+                    }
                 )
                 items = fetch_wikidata_items(client, canonical)
                 for record in titles.values():
@@ -1386,9 +1381,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.write_seed is not None:
         try:
-            written = write_seed_config(
-                _battle_index(report.rows, titles, dates), args.write_seed
-            )
+            written = write_seed_config(_battle_index(report.rows, titles, dates), args.write_seed)
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 1

@@ -199,8 +199,7 @@ def fit_mixture(values: list[float]) -> MixtureFit:
     """
     if len(values) < _MIN_CASES_FOR_MIXTURE:
         raise SystemExit(
-            f"Need at least {_MIN_CASES_FOR_MIXTURE} cases to fit two components, "
-            f"got {len(values)}"
+            f"Need at least {_MIN_CASES_FOR_MIXTURE} cases to fit two components, got {len(values)}"
         )
 
     mu_a, mu_b = _INIT_FAITHFUL_MU, _INIT_RHETORICAL_MU
@@ -268,9 +267,7 @@ def regime_weights(cases: list[Case], fit: MixtureFit) -> dict[str, dict[str, An
             density_a = (1.0 - fit.weight_rhetorical) * _normal_pdf(
                 x, fit.faithful_mu, fit.faithful_sd
             )
-            density_b = fit.weight_rhetorical * _normal_pdf(
-                x, fit.rhetorical_mu, fit.rhetorical_sd
-            )
+            density_b = fit.weight_rhetorical * _normal_pdf(x, fit.rhetorical_mu, fit.rhetorical_sd)
             responsibilities.append(density_b / (density_a + density_b))
 
         smoothed = (sum(responsibilities) + _BETA_PRIOR_A) / (
@@ -283,7 +280,6 @@ def regime_weights(cases: list[Case], fit: MixtureFit) -> dict[str, dict[str, An
             "median_factor": round(math.exp(stats.median(values)), 3),
         }
     return out
-
 
 
 def fit_era_effect(cases: list[Case], ancient_cutoff_year: int = 500) -> tuple[float, float]:
@@ -308,18 +304,22 @@ def fit_era_effect(cases: list[Case], ancient_cutoff_year: int = 500) -> tuple[f
     Returns:
         ``(mu, sd)`` for a normal prior on the ancient-minus-later contrast.
     """
-    ancient = [c.log_ratio for c in cases
-               if c.year_astronomical is not None and c.year_astronomical < ancient_cutoff_year]
-    later = [c.log_ratio for c in cases
-             if c.year_astronomical is not None and c.year_astronomical >= ancient_cutoff_year]
+    ancient = [
+        c.log_ratio
+        for c in cases
+        if c.year_astronomical is not None and c.year_astronomical < ancient_cutoff_year
+    ]
+    later = [
+        c.log_ratio
+        for c in cases
+        if c.year_astronomical is not None and c.year_astronomical >= ancient_cutoff_year
+    ]
 
     if len(ancient) < 2 or len(later) < 2:
         return 0.0, 0.5
 
     mu = stats.mean(ancient) - stats.mean(later)
-    se = math.sqrt(
-        stats.variance(ancient) / len(ancient) + stats.variance(later) / len(later)
-    )
+    se = math.sqrt(stats.variance(ancient) / len(ancient) + stats.variance(later) / len(later))
     # Doubled: the contrast is confounded with regime and the sample is not a
     # random draw from the corpus, so the sampling error understates how much
     # this could be wrong.

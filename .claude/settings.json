@@ -1,0 +1,11 @@
+{
+  "enabledPlugins": {
+    "agent-skills@addy-agent-skills": false,
+    "understand-anything@understand-anything": false,
+    "claude-code-setup@claude-plugins-official": false,
+    "academic-research-skills@academic-research-skills": false
+  },
+  "skillOverrides": {
+    "ecc:aside": "off"
+  }
+}
