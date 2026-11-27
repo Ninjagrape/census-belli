@@ -11,12 +11,14 @@ from pipeline.modelers.checks import (
     extreme_ratio_dependence,
     fmi_top_generals,
     implausible_career_span,
+    outcome_level_support,
     own_minus_opponent,
     posterior_predictive_category_check,
     prior_predictive,
     prior_predictive_sensible,
     top_indices,
 )
+from pipeline.modelers.config import load_model_params
 from pipeline.modelers.design import build_design
 from pipeline.modelers.model import PosteriorDraws, assemble_side_scores
 from pipeline.modelers.priors import ModelPriors
@@ -232,3 +234,69 @@ def test_prior_predictive_deviation_is_zero_for_equal_skills() -> None:
 
     assert pp.median_abs_win_dev < 1e-3
     assert 0.3 < float(pp.win_prob_quantiles[2]) < 0.45  # P(win) = expit(-c1), information only
+
+
+def _support_design(levels: list[tuple[str, str]]) -> object:
+    rows = []
+    for i, (a, b) in enumerate(levels, start=1):
+        rows += battle(i, (2 * i,), (2 * i + 1,), a_outcome=a, b_outcome=b)
+    return build_design(rows)
+
+
+def test_outcome_level_support_empty_decisive_group_passes_as_prior_only() -> None:
+    design = _support_design([("victory", "defeat")] * 60 + [("indecisive", "indecisive")] * 40)
+
+    result = outcome_level_support(design)
+
+    assert result.passed and result.severity == "error"
+    assert result.details["counts"] == {"decisive": 0, "ordinary": 60, "indecisive": 40}
+    assert result.details["prior_only_groups"] == ["decisive"]
+    assert "prior-only" in result.message and "c1" in result.message
+
+
+def test_outcome_level_support_thin_group_fails() -> None:
+    design = _support_design(
+        [("victory", "defeat")] * 150 + [("decisive_victory", "decisive_defeat")]
+    )
+
+    result = outcome_level_support(design)
+
+    assert not result.passed
+    assert result.details["thin_groups"] == ["decisive"]
+    assert result.details["counts"]["decisive"] == 1
+    assert result.details["shares"]["decisive"] == pytest.approx(1 / 151)
+
+
+def test_outcome_level_support_passes_when_every_group_is_above_the_share() -> None:
+    design = _support_design(
+        [("victory", "defeat")] * 50
+        + [("decisive_victory", "decisive_defeat")] * 5
+        + [("indecisive", "indecisive")] * 45
+    )
+
+    result = outcome_level_support(design)
+
+    assert result.passed and not result.details["prior_only_groups"]
+
+
+def test_outcome_level_support_threshold_is_a_parameter_and_read_from_config() -> None:
+    design = _support_design(
+        [("victory", "defeat")] * 95 + [("decisive_victory", "decisive_defeat")] * 5
+    )
+
+    assert outcome_level_support(design, 0.01).passed
+    assert not outcome_level_support(design, 0.10).passed
+    assert load_model_params({}).gates.outcome_level_min_share == 0.01
+    custom = load_model_params({"gates": {"outcome_level_min_share": 0.2}})
+    assert custom.gates.outcome_level_min_share == 0.2
+
+
+def test_outcome_level_support_censored_battle_counts_for_no_group() -> None:
+    design = _support_design([("victory", "decisive_defeat")] + [("victory", "defeat")] * 99)
+    assert (design.k_lo != design.k_hi).sum() == 1
+
+    result = outcome_level_support(design)
+
+    assert result.details["censored"] == 1
+    assert result.details["counts"] == {"decisive": 0, "ordinary": 99, "indecisive": 0}
+    assert result.details["n_battles"] == 100

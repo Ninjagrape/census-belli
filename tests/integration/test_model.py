@@ -514,6 +514,7 @@ def test_run_directory_has_every_artefact(fitted: dict[str, Any]) -> None:
         "prior_predictive_sensible",
         "top_generals_cross_component",
         "exclusions_reported",
+        "outcome_level_support",
         "posterior_predictive_category_check",
     }
 

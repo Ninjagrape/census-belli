@@ -491,6 +491,18 @@ def _troops(c: CoverageStats) -> str | None:
     )
 
 
+def _casualties(c: CoverageStats) -> str | None:
+    n = c.casualty_excess_sides
+    if not n:
+        return None
+    return (
+        f"{_plural(n, 'side')} in credited battles {_verb(n, 'reports', 'report')} casualties "
+        "above their troop total; the casualty figure usually counts civilians or prisoners or "
+        "covers a wider scope than the troop figure, so those casualty estimates should not be "
+        "read as battle losses. Casualties do not enter the model or the ranking."
+    )
+
+
 def _rank_numbering(c: CoverageStats, min_battles: int) -> str | None:
     if not c.n_headline or not c.n_generals_total:
         return None
@@ -521,6 +533,7 @@ def coverage_disclosures(stats: CoverageStats, *, min_battles: int) -> tuple[str
         ("passage_pass", [_passage_pass(stats)]),
         ("corpus_shape", _corpus_shape(stats)),
         ("troop_provenance", [_troops(stats)]),
+        ("casualty_excess", [_casualties(stats)]),
         ("rank_numbering", [_rank_numbering(stats, min_battles)]),
     )
     out: list[str] = []

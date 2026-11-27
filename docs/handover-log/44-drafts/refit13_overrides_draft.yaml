@@ -1,0 +1,39 @@
+# DRAFT for user sign-off (refit 13). Not merged into config/overrides.yaml.
+# Drafted by historiography-reviewer against corpus3 run 293 (read-only).
+# Read directly: Wikipedia wikitext of 'Battle of Abraq' and 'Battle of Dhu al-Qassah' (fetched 2026-11-27).
+# NOT read directly: al-Tabari vol. X, Akram, Diodorus 16.86 (taken from the articles' citations / memory).
+#
+# Chaeronea casualty disclosure for the report (NOT an override; there is no casualty override kind):
+#   "Chaeronea (338 BC): the stored Athenian-side casualty figure (492) understates losses; Diodorus 16.86
+#    gives more than 1,000 Athenians killed and 2,000 captured, and the Thebans also lost heavily, so the
+#    figure should be read as a lower bound of unknown size, not an estimate." (Diodorus text taken from
+#    the task brief, not re-read: the Perseus page did not load the passage.)
+version: 1
+entries:
+  - id: ov-0751
+    kind: outcome
+    target: {battle: Battle_of_Abraq-5451f89442}
+    value: {"Rashidun Caliphate": victory, "Rebellious Arab tribes": defeat}
+    source: "Wikipedia, 'Battle of Abraq', infobox result ('Decisive Rashidun victory') and sections 'Battle' (Akram: the rebels 'held out for some time before dispersing and fleeing to Buzakha'; al-Tabari vol. X pp. 79-80 as cited there: Awf and al-Harith killed, al-Hutay'ah captured, Banu Abs and Banu Bakr fled, Abraq taken from Banu Dhubyan) and 'Aftermath' (Abu Bakr left next day; Tulayha regrouped the fugitives at Buzakha and was defeated there later)"
+    note: "Abraq is the only decisive_* outcome among about 3,300 sides, so the model's decisive cutpoint rests on one battle, and the label comes from the infobox word 'Decisive', not from a grading consistent with the rest of the corpus (which grades on who held the field). Both sides recoded to plain victory / defeat. The field was held and the rebels dispersed, but the war continued at Buzakha within weeks, which argues against a decisive grade even on its own terms. Confidence: high that victory/defeat is the correct direction (every account agrees on the winner); the decisive downgrade is a consistency call, not a historical finding."
+    reviewed: {by: historiography-reviewer, "on": 2026-11-27}
+
+  - id: ov-0752
+    kind: attribution
+    target: {battle: Battle_of_Abraq-5451f89442, side: Rebellious Arab tribes}
+    value:
+      - {general: Q11037017, role: field_commander, rank: 0, weight: 0.30}
+      - {general: Awf ibn Fulan ibn Sinan, role: field_commander, rank: 0, weight: 0.30}
+      - {general: Al-Harith ibn Fulan, role: field_commander, rank: 0, weight: 0.30}
+      - {general: Hibal ibn Khuwailid, role: subordinate, rank: 1, weight: 0.10}
+    source: "Wikipedia, 'Battle of Abraq', infobox note on commander2 (al-Tabari: Hibal ibn Khuwailid died at the preceding Battle of Dhu al-Qassah; Akram, Fanani and Reda: he survived and was at Abraq) and section 'Battle / According to al-Tabari' (names only Awf ibn Fulan ibn Sinan and al-Harith ibn Fulan of Banu Subay' killed, al-Hutay'ah captured; no rebel commander is named as leading); Wikipedia, 'Battle of Dhu al-Qassah', infobox note and section 'Battle' (Tabari: Hibal killed; Akram: not killed), citing Tabari vol. X and Akram, Khalid bin al-Waleed: Sword of Allah (2009) p. 87 for Hibal leading at Abraq. Tabari, Akram and Fanani were not read directly"
+    note: "The LLM gave Hibal 0.70 as sole leader, following only Akram. The article itself flags that al-Tabari, the earliest source and the only one with a named casualty list for Abraq, has Hibal killed at Dhu al-Qassah, before Abraq; Akram's modern retelling has him present. The sides' named figures in Tabari's Abraq account (Awf, al-Harith, al-Hutay'ah) are the only rebel leaders attested in the fighting, so they take most of the weight, but none is attested as overall commander; the real leaders of Abs and Dhubyan are not on this side in the corpus (cannot be added, the matcher needs exactly the stored set). Hibal cannot be omitted for the same reason, so he gets the smallest share, 0.10, rank 1 with no reports_to (he is not attested as subordinate to anyone). Confidence: medium that Hibal's weight should fall far below 0.70 (the disagreement is real and the primary source sides against him); low on the 0.30/0.30/0.30 split, which is deliberately flat because no source ranks the three. A Tabari-only reading would put Hibal at 0; Akram's reading would keep him near 0.7."
+    reviewed: {by: historiography-reviewer, "on": 2026-11-27}
+
+  - id: ov-0753
+    kind: side_polity
+    target: {battle: Battle_of_Chaeronea_338_BC-b468ea7b66, side: Athens}
+    value: Allied Greek city-states
+    source: "Wikipedia, 'Battle of Chaeronea (338 BC)', infobox and section on the opposing forces (Athenian and Theban contingents, with Boeotian and other allies, under separate generals; Theagenes of Thebes is stored on this side); corpus convention: 'Allied Greek city-states' is already the polity string for the Greek side at Thermopylae (battle slug Battle_of_Thermopylae-a36e502444) and 'Greek city-states' elsewhere"
+    note: "The side is labelled and stored as Athens, polity Athens, but it is the Athens-Thebes alliance (the Theban Sacred Band was the other half of the line, and Theagenes is on this side). Polity is an imputation predictor, so an Athens-only label would pull an Athenian-only army-size prior. Uses the existing corpus string rather than a new one. Side label 'Athens' is extract-owned and stays. Confidence: high on the alliance reading; the string choice is a convention call."
+    reviewed: {by: historiography-reviewer, "on": 2026-11-27}

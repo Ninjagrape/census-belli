@@ -3,8 +3,8 @@
 The individual checks live in :mod:`pipeline.modelers.checks`; this module adds
 the two the design names that need the stage's own context
 (``top_generals_cross_component`` and ``exclusions_reported``) and runs them
-all against one pooled fit. Every gate is a warning; the report stage decides
-which ones block publication.
+all against one pooled fit. Every gate is a warning except outcome_level_support
+(an error); the report stage decides which ones block publication.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from pipeline.modelers.checks import (
     extreme_ratio_dependence,
     fmi_top_generals,
     implausible_career_span,
+    outcome_level_support,
     own_minus_opponent,
     posterior_predictive_category_check,
     prior_predictive_sensible,
@@ -218,6 +219,7 @@ def run_gates(
                 general_ids=ids, component_id=components.component_id, top_idx=top
             ),
             exclusions_reported(design, params.max_excluded_share),
+            outcome_level_support(design, params.outcome_level_min_share),
             posterior_predictive_category_check(
                 design,
                 ppc_draws,

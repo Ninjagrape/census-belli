@@ -38,7 +38,7 @@ from pipeline.modelers.model import PosteriorDraws, build_measurement_model, ext
 from pipeline.modelers.records import ModelDesign, SideInput
 from pipeline.modelers.summarise import thin_draws
 
-__all__ = ["OutcomeFit", "fit_outcome_model", "moment_match_x_diff"]
+__all__ = ["OutcomeFit", "fit_outcome_model", "moment_match_x_diff", "theta_summary"]
 
 logger = structlog.get_logger()
 
@@ -67,6 +67,35 @@ class OutcomeFit:
     x_mu: np.ndarray
     x_sd: np.ndarray
     draws: PosteriorDraws
+
+
+def theta_summary(draws: PosteriorDraws, *, defender_term_used: bool) -> dict[str, Any]:
+    """Posterior mean and sd of the full-corpus outcome model's headline parameters.
+
+    Read-only on the thinned draws the fit already produced, so it cannot move
+    any imputed value. It exists so a reviewer can check the model stage's
+    pooled ``beta_force`` against the theta impute conditioned on.
+
+    Args:
+        draws: The thinned posterior draws of the full-corpus fit.
+        defender_term_used: Whether the design has a defender coefficient;
+            otherwise ``beta_def`` is a column of zeros, not an estimate.
+
+    Returns:
+        ``n_draws`` (thinned, not the raw sampler total), ``defender_term_used``
+        and ``{mean, sd}`` for ``beta_force``, ``sigma_skill`` and ``beta_def``.
+    """
+
+    def stats(values: np.ndarray) -> dict[str, float]:
+        return {"mean": float(np.mean(values)), "sd": float(np.std(values, ddof=1))}
+
+    return {
+        "n_draws": int(draws.n_draws),
+        "defender_term_used": defender_term_used,
+        "beta_force": stats(draws.beta_force),
+        "sigma_skill": stats(draws.sigma_skill),
+        "beta_def": stats(draws.beta_def),
+    }
 
 
 def moment_match_x_diff(

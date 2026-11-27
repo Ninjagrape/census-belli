@@ -13,7 +13,7 @@ the only constants, and the sentences that use them name them.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final
 
@@ -145,6 +145,11 @@ _TROOPS = text(
     "FROM battle_sides s JOIN battles b ON b.battle_id = s.battle_id "
     f"WHERE s.battle_id IN ({_CREDITED}) AND b.year_astronomical IS NOT NULL"
 )
+# Casualties never reach the model; the count only flags figures that cannot be battle losses.
+_CASUALTY_ROWS = text(
+    "SELECT s.est_casualties, s.est_troops_total FROM battle_sides s "
+    f"WHERE s.battle_id IN ({_CREDITED})"
+)
 _GENERAL_COUNTS = text(
     "SELECT COUNT(*), COUNT(*) FILTER (WHERE n_battles >= :min_battles) "
     "FROM general_skill_estimates WHERE run_id = :run_id"
@@ -245,6 +250,7 @@ class CoverageStats:
     top_markers: tuple[ComponentMarker, ...] = ()
     sole_commander_eras: tuple[SoleCommanderEra, ...] = ()
     superior_only_generals: int | None = None
+    casualty_excess_sides: int | None = None
 
 
 def era_label(year: int) -> str:
@@ -343,6 +349,26 @@ def _troop_eras(conn: Connection, run_id: int) -> tuple[TroopEra, ...]:
     if unknown:
         logger.warning("report_troop_method_unrecognised", methods=dict(unknown))
     return tuple(TroopEra(era, *tally[era]) for era in ERA_ORDER if era in tally)
+
+
+def count_casualty_excess(rows: Iterable[tuple[float | None, float | None]]) -> int:
+    """Sides whose reconciled casualties exceed their reconciled troop total.
+
+    Args:
+        rows: ``(est_casualties, est_troops_total)`` per side.
+
+    Returns:
+        How many sides have both figures and casualties strictly above troops. A side
+        missing either figure is not counted.
+    """
+    return sum(1 for cas, troops in rows if cas is not None and troops is not None and cas > troops)
+
+
+def _casualty_excess(conn: Connection, run_id: int) -> int:
+    return count_casualty_excess(
+        (None if c is None else float(c), None if t is None else float(t))
+        for c, t in conn.execute(_CASUALTY_ROWS, {"run_id": run_id})
+    )
 
 
 def _sole_commander_eras(conn: Connection, run_id: int) -> tuple[SoleCommanderEra, ...]:
@@ -444,6 +470,9 @@ def load_coverage(conn: Connection, run_id: int, *, min_battles: int) -> Coverag
             "superior_only_generals",
             lambda: int(conn.execute(_SUPERIOR_ONLY, {"run_id": run_id}).scalar_one()),
             None,
+        ),
+        casualty_excess_sides=guarded(
+            conn, "casualty_excess", lambda: _casualty_excess(conn, run_id), None
         ),
         sigma_skill=guarded(conn, "sigma_skill", lambda: load_sigma_skill(conn, run_id), None),
         reported_vs_reconciled=guarded(

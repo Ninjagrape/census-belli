@@ -36,6 +36,7 @@ __all__ = [
     "extreme_ratio_dependence",
     "fmi_top_generals",
     "implausible_career_span",
+    "outcome_level_support",
     "own_minus_opponent",
     "posterior_predictive_category_check",
     "prior_predictive",
@@ -44,6 +45,7 @@ __all__ = [
 ]
 
 WARNING: Final[str] = "warning"
+ERROR: Final[str] = "error"
 CATEGORY_NAMES: Final[tuple[str, ...]] = (
     "decisive_defeat",
     "defeat",
@@ -309,6 +311,74 @@ def exclusion_concentration(
             "low_credit_generals": low,
             "default_split_share": split_share,
             "min_credited_share_seen": float(share[top_idx].min()) if len(top_idx) else 1.0,
+        },
+    )
+
+
+def outcome_level_support(design: ModelDesign, threshold_share: float = 0.01) -> CheckResult:
+    """Whether each ordinal grade group has enough battles to inform its cutpoint.
+
+    Groups, by A-perspective level: decisive (0 or 4, informs ``c2``), ordinary
+    (1 or 3, the other side of ``c2``) and indecisive (2, between ``c1`` and
+    the win/loss split). A battle with an interval-censored outcome (a grade
+    disagreement, ``k_lo != k_hi``) is a win or a loss of unknown grade, so it
+    counts for no grade group and is tallied as ``censored``; every battle,
+    censored or not, is in the share denominator.
+
+    A group with 0 battles passes: its cutpoint is prior-only, which leaves
+    expected WAR untouched because that depends on ``c1`` alone. A group with
+    ``0 < count < threshold_share * n_battles`` fails: the cutpoint rests on a
+    handful of battles.
+
+    Args:
+        design: The design (after exclusions).
+        threshold_share: Smallest tolerated nonzero share of battles per group.
+
+    Returns:
+        An error-severity result; ``details`` has counts and shares per group.
+    """
+    k_lo, k_hi = design.k_lo, design.k_hi
+    n = int(len(k_lo))
+    exact = k_lo == k_hi
+    counts = {
+        "decisive": int(np.sum(exact & np.isin(k_lo, (0, 4)))),
+        "ordinary": int(np.sum(exact & np.isin(k_lo, (1, 3)))),
+        "indecisive": int(np.sum(exact & (k_lo == 2))),
+    }
+    shares = {g: (c / n if n else 0.0) for g, c in counts.items()}
+    floor = threshold_share * n
+    thin = sorted(g for g, c in counts.items() if 0 < c < floor)
+    prior_only = sorted(g for g, c in counts.items() if c == 0)
+    tally = ", ".join(f"{g} {counts[g]} ({shares[g]:.2%})" for g in counts)
+    parts: list[str] = []
+    if thin:
+        parts.append(
+            "thin support (under "
+            f"{threshold_share:.1%} of {n} battles): " + ", ".join(f"{g} {counts[g]}" for g in thin)
+        )
+    if prior_only:
+        parts.append(
+            "no battles in "
+            + ", ".join(prior_only)
+            + "; that group's cutpoint is prior-only, which does not affect expected WAR "
+            "(it depends on c1 alone)"
+        )
+    return CheckResult(
+        name="outcome_level_support",
+        passed=not thin,
+        severity=ERROR,
+        message="; ".join(
+            parts or [f"every grade group has at least {threshold_share:.1%} of battles"]
+        )
+        + f" [{tally}]",
+        details={
+            "n_battles": n,
+            "threshold_share": threshold_share,
+            "counts": counts,
+            "shares": shares,
+            "censored": int(np.sum(~exact)),
+            "prior_only_groups": prior_only,
+            "thin_groups": thin,
         },
     )
 

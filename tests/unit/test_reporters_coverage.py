@@ -84,6 +84,7 @@ def test_an_empty_stats_object_yields_no_sentences_and_logs_each_omission() -> N
         "passage_pass",
         "corpus_shape",
         "troop_provenance",
+        "casualty_excess",
         "rank_numbering",
     }
 
@@ -288,3 +289,23 @@ def test_expected_war_sentence_follows_shared_side_item() -> None:
 
     assert STATIC_DISCLOSURES[i + 1] == expected
     assert not any("and WAR is expected WAR" in s for s in STATIC_DISCLOSURES)
+
+
+def test_casualty_excess_counts_only_sides_with_both_figures_and_casualties_above_troops() -> None:
+    from pipeline.reporters.coverage import count_casualty_excess
+
+    assert count_casualty_excess([]) == 0
+    assert count_casualty_excess([(10, 100), (100, 100), (None, 5), (50, None), (None, None)]) == 0
+    rows = [(31009, 16075), (201992, 17117), (10, 100), (None, 5), (50, None), (100, 100)]
+    assert count_casualty_excess(rows) == 2
+
+
+def test_casualty_excess_sentence_states_its_count_and_is_left_out_at_zero() -> None:
+    some = _joined(replace(FULL, casualty_excess_sides=27))
+    one = _joined(replace(FULL, casualty_excess_sides=1))
+
+    assert "27 sides in credited battles report casualties above their troop total" in some
+    assert "should not be read as battle losses" in some
+    assert "1 side in credited battles reports casualties above" in one
+    assert "casualties above" not in _joined(replace(FULL, casualty_excess_sides=0))
+    assert "casualties above" not in _joined(FULL)

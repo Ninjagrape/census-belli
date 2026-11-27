@@ -23,6 +23,7 @@ COUNT_KEYS: Final[tuple[str, ...]] = (
     "rule_single_sides",
     "n_headline",
     "credited_battles",
+    "casualty_excess_sides",
 )
 
 _COMMANDER_ROWS = text(
@@ -40,6 +41,22 @@ _DATED_BATTLES = text(
     "JOIN battles b ON b.battle_id = d.battle_id "
     "WHERE d.run_id = :run_id AND b.year_astronomical IS NOT NULL"
 )
+
+
+_CASUALTY_PAIRS = text(
+    "SELECT s.est_casualties, s.est_troops_total FROM battle_sides s "
+    "WHERE s.battle_id IN (SELECT DISTINCT d.battle_id FROM battle_war_details d "
+    "WHERE d.run_id = :run_id)"
+)
+
+
+def _casualty_excess(conn: Connection, run_id: int) -> int:
+    """Sides of credited battles with both figures and casualties above troops, tallied here."""
+    return sum(
+        1
+        for cas, troops in conn.execute(_CASUALTY_PAIRS, {"run_id": run_id})
+        if cas is not None and troops is not None and float(cas) > float(troops)
+    )
 
 
 def _sides(conn: Connection, run_id: int) -> tuple[int, int]:
@@ -83,7 +100,9 @@ def recount(conn: Connection, run_id: int, *, min_battles: int) -> dict[str, int
         lambda: int(conn.execute(_DATED_BATTLES, {"run_id": run_id}).scalar_one()),
         None,
     )
+    excess = guarded(conn, "gate_casualty_excess", lambda: _casualty_excess(conn, run_id), None)
     return {
+        "casualty_excess_sides": excess,
         "credited_sides": None if sides is None else sides[0],
         "rule_single_sides": None if sides is None else sides[1],
         "n_headline": headline,
@@ -100,6 +119,7 @@ def used_counts(stats: CoverageStats | None) -> dict[str, int | None]:
         "rule_single_sides": stats.rule_single_sides,
         "n_headline": stats.n_headline,
         "credited_battles": stats.corpus_battles,
+        "casualty_excess_sides": stats.casualty_excess_sides,
     }
 
 

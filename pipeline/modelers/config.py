@@ -58,6 +58,7 @@ class GateParams:
     circ_min_battles: int = 3
     circ_min_overlap: int = 40
     max_excluded_share: float = 0.5
+    outcome_level_min_share: float = 0.01
 
     @classmethod
     def from_mapping(cls, values: Mapping[str, Any]) -> GateParams:

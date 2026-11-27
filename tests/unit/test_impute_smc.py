@@ -44,7 +44,7 @@ from pipeline.imputers.smc import (
     build_smc_plan,
     draw_accepted,
 )
-from pipeline.imputers.smc_theta import MIN_X_SD, moment_match_x_diff
+from pipeline.imputers.smc_theta import MIN_X_SD, moment_match_x_diff, theta_summary
 from pipeline.modelers.config import load_model_params, model_params_digest
 from pipeline.modelers.design import build_design as build_model_design
 from pipeline.modelers.design import outcome_digest, structural_hash
@@ -54,7 +54,7 @@ from pipeline.modelers.load import (
     read_rounds,
     warn_round_digests,
 )
-from pipeline.modelers.model import build_measurement_model
+from pipeline.modelers.model import PosteriorDraws, build_measurement_model
 from pipeline.modelers.ordinal import category_probs
 from pipeline.modelers.priors import ModelPriors
 from pipeline.modelers.records import DesignParams, ModelDesign, SideInput
@@ -1019,3 +1019,27 @@ def test_covariate_mode_rounds_are_the_plain_conditional_draws() -> None:
         ctx = round_context(design, post, flat, rng, None, None)
         expected = conditional_draw(design, ctx.means, ctx.tau_b, ctx.sigma, rng, None)
         np.testing.assert_array_equal(rounds.values[j], expected)
+
+
+def test_theta_summary_reports_finite_mean_and_sd_without_touching_draws() -> None:
+    design = simulate_world(3, n_battles=30).model_design
+    rng = np.random.default_rng(0)
+    t = 40
+    draws = PosteriorDraws(
+        skills=rng.normal(size=(t, 4)),
+        side_scores=rng.normal(size=(t, 6)),
+        beta_force=rng.normal(0.5, 0.1, size=t),
+        beta_def=rng.normal(0.2, 0.05, size=t),
+        c1=np.full(t, 0.5),
+        c2=np.full(t, 1.5),
+        sigma_skill=np.abs(rng.normal(1.0, 0.1, size=t)),
+    )
+    before = draws.beta_force.copy()
+
+    out = theta_summary(draws, defender_term_used=design.defender_term_used)
+
+    assert out["n_draws"] == t and isinstance(out["defender_term_used"], bool)
+    for key in ("beta_force", "sigma_skill", "beta_def"):
+        assert set(out[key]) == {"mean", "sd"} and all(np.isfinite(v) for v in out[key].values())
+    assert out["beta_force"]["mean"] == pytest.approx(before.mean())
+    np.testing.assert_array_equal(draws.beta_force, before)

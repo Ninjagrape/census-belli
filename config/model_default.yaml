@@ -213,3 +213,6 @@ gates:
   circ_min_overlap: 40
   # Warn when more than this share of in-scope battles is excluded.
   max_excluded_share: 0.5
+  # outcome_level_support (an error gate): a decisive/ordinary/indecisive grade group with
+  # 0 < battles < this share of the fitted battles fails; an empty group passes (prior-only cutpoint).
+  outcome_level_min_share: 0.01

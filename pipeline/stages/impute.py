@@ -73,7 +73,7 @@ from pipeline.imputers.priors import ImputeParams, ImputePriors, load_priors
 from pipeline.imputers.records import BattleLikelihood, ImputeCounts, SideRow
 from pipeline.imputers.refit_inputs import REFIT_INPUTS_NAME, RefitInputs, save_refit_inputs
 from pipeline.imputers.smc import SmcPlan, build_smc_plan
-from pipeline.imputers.smc_theta import fit_outcome_model
+from pipeline.imputers.smc_theta import fit_outcome_model, theta_summary
 from pipeline.imputers.store import retire_kept_sides, write_imputed_log
 from pipeline.imputers.summarise import (
     build_diagnostics,
@@ -159,6 +159,8 @@ def _prepare_smc(
         "battles_in_plan": len(plan.battles),
         "design_hash": plan.design_hash,
         "covariate_draws": ip.smc_covariate_draws,
+        # Full-corpus fit only; the per-fold CV refits never reach this dict.
+        "theta": theta_summary(fit.draws, defender_term_used=fit.design.defender_term_used),
     }
     refit = RefitInputs(
         impute_design=design,
