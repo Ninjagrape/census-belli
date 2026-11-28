@@ -406,16 +406,46 @@ def score_predictions(
     return metrics, baselines
 
 
+def _per_fold_scores(
+    design: ModelDesign,
+    probs: np.ndarray,
+    predicted: np.ndarray,
+    folds: np.ndarray,
+    n_bins: int,
+) -> list[dict[str, Any]]:
+    """Accuracy and Brier per held-out fold, so a weak fold is visible.
+
+    A fold with no predictions (a failed fit) or no decided battles gets None,
+    not NaN, so the metrics serialise to strict JSON.
+    """
+    out: list[dict[str, Any]] = []
+    n_folds = int(folds.max()) + 1 if folds.size else 0
+    for fold in range(n_folds):
+        m = predicted & (folds == fold)
+        n_predicted = int(m.sum())
+        accuracy: float | None = None
+        brier: float | None = None
+        if n_predicted:
+            binary = binary_metrics(probs[m], design.k_lo[m], design.k_hi[m], n_bins)
+            if binary["n"]:
+                accuracy = binary["accuracy"]
+                brier = binary["brier"]
+        out.append({"fold": fold, "n_predicted": n_predicted, "accuracy": accuracy, "brier": brier})
+    return out
+
+
 def _score_arm(
     design: ModelDesign,
     records: list[FoldRecord],
     probs: np.ndarray,
     x_measured: np.ndarray,
     n_bins: int,
+    folds: np.ndarray,
     heldout_prior: str = "plain",
 ) -> CVArm:
     predicted = np.isfinite(probs).all(axis=1)
     metrics, baselines = score_predictions(design, probs, predicted, x_measured, n_bins)
+    metrics["per_fold"] = _per_fold_scores(design, probs, predicted, folds, n_bins)
     return CVArm(records, probs, predicted, metrics, baselines, heldout_prior)
 
 
@@ -553,12 +583,12 @@ def run_cross_validation(
     obs_mean = measured[0]
     x_measured = obs_mean[design.side_a] - obs_mean[design.side_b]
     bins = params.calibration_bins
-    imputed = _score_arm(design, records, probs, x_measured, bins)
-    joint = _score_arm(design, joint_records, joint_probs, x_measured, bins, "joint_latent")
+    imputed = _score_arm(design, records, probs, x_measured, bins, folds)
+    joint = _score_arm(design, joint_records, joint_probs, x_measured, bins, folds, "joint_latent")
     impute_prior = (
         None
         if x_prior is None
-        else _score_arm(design, records, impute_probs, x_measured, bins, "impute")
+        else _score_arm(design, records, impute_probs, x_measured, bins, folds, "impute")
     )
     return CVResult(
         imputed.folds,

@@ -79,6 +79,27 @@ def test_circularity_between_round_variance_widens_the_slope_limit() -> None:
     assert _circ(beta_main=0.5, beta_joint_mean=0.5 + gap, beta_between_var=0.16, n_rounds=4).passed  # type: ignore[attr-defined]
 
 
+def test_circularity_reports_the_gap_in_monte_carlo_error_units() -> None:
+    result = _circ(
+        beta_main=0.5,
+        beta_joint_mean=0.5 + 0.08,
+        beta_between_var=0.04,
+        n_rounds=4,
+        beta_joint_mcse=0.12,
+    )
+    expected = 0.08 / np.sqrt(0.01 + 0.12**2)  # B/m = 0.01
+    assert result.details["beta_force_gap_mc_units"] == pytest.approx(expected)  # type: ignore[attr-defined]
+    assert f"{expected:.1f} units of sqrt(B/m + joint MCSE^2)" in result.message  # type: ignore[attr-defined]
+    # The limit and pass rule are unchanged by the new field.
+    assert result.details["beta_force_limit"] == pytest.approx(0.5 * np.sqrt(0.02))  # type: ignore[attr-defined]
+
+
+def test_circularity_mc_units_is_none_without_a_joint_mcse() -> None:
+    result = _circ(beta_between_var=0.04, n_rounds=4)
+    assert result.details["beta_force_gap_mc_units"] is None  # type: ignore[attr-defined]
+    assert "unavailable" in result.message  # type: ignore[attr-defined]
+
+
 @pytest.mark.parametrize(
     "overrides",
     [{"n_rounds": 0}, {"beta_between_var": -0.1}],
@@ -227,6 +248,74 @@ def test_posterior_predictive_check_passes_for_the_generating_model() -> None:
     ).passed
 
 
+def _one_sided_design_and_draws(c2: float = 8.0) -> tuple[object, PosteriorDraws]:
+    """Side A always wins an ordinary battle, or the battle is indecisive.
+
+    Counts follow the model's own folded frequencies at equal skills, so only
+    the orientation (A always on top) departs from the fitted model.
+    """
+    from pipeline.modelers.ordinal import category_probs
+
+    c1, n = 0.5, 400
+    probs = category_probs(0.0, c1, c2)
+    n_indecisive = round(n * float(probs[2]))
+    rows = []
+    for b in range(1, n + 1):
+        a_out, b_out = ("indecisive", "indecisive") if b <= n_indecisive else ("victory", "defeat")
+        rows += battle(b, (2 * b,), (2 * b + 1,), a_outcome=a_out, b_outcome=b_out)
+    design = build_design(rows)
+    skills = np.zeros((50, design.n_generals))
+    draws = PosteriorDraws(
+        skills=skills,
+        side_scores=assemble_side_scores(design, skills, np.ones(50), None, None, None),
+        beta_force=np.zeros(50),
+        beta_def=np.zeros(50),
+        c1=np.full(50, c1),
+        c2=np.full(50, c2),
+        sigma_skill=np.ones(50),
+    )
+    return design, draws
+
+
+def test_posterior_predictive_check_is_orientation_invariant() -> None:
+    design, draws = _one_sided_design_and_draws()
+
+    result = posterior_predictive_category_check(
+        design,  # type: ignore[arg-type]
+        draws,
+        np.zeros(design.n_battles),  # type: ignore[attr-defined]
+        level=0.999,
+        seed=1,
+    )
+
+    assert result.passed, result.message
+    assert list(result.details["observed"]) == ["decisive", "ordinary", "indecisive"]
+    assert len(result.details["lower"]) == 3
+    oriented = result.details["oriented"]
+    assert oriented["observed"]["victory"] > 0.5 and oriented["observed"]["defeat"] == 0.0
+    assert len(oriented["lower"]) == 5
+    # The oriented view does see the one-sidedness, but it is reference only.
+    assert not oriented["lower"][3] <= oriented["observed"]["victory"] <= oriented["upper"][3]
+    share = result.details["side_a_win_share"]
+    assert share["observed"] == 1.0 and share["predictive_interval"][1] < 0.7
+
+
+def test_posterior_predictive_check_says_the_decisive_level_is_untested() -> None:
+    design, draws = _one_sided_design_and_draws()
+
+    result = posterior_predictive_category_check(
+        design,  # type: ignore[arg-type]
+        draws,
+        np.zeros(design.n_battles),  # type: ignore[attr-defined]
+        level=0.999,
+        seed=1,
+    )
+
+    assert result.details["n_decisive_observed"] == 0
+    assert "decisive level is untested" in result.message
+    assert "prior" in result.message
+
+
 def test_prior_predictive_deviation_is_zero_for_equal_skills() -> None:
     """At a zero gap the expected score is exactly 0.5, though P(win) is not."""
     design, x = _tournament_design()
@@ -250,7 +339,7 @@ def test_outcome_level_support_empty_decisive_group_passes_as_prior_only() -> No
 
     assert result.passed and result.severity == "error"
     assert result.details["counts"] == {"decisive": 0, "ordinary": 60, "indecisive": 40}
-    assert result.details["prior_only_groups"] == ["decisive"]
+    assert result.details["prior_tail_groups"] == ["decisive"]
     assert "upper tail from the prior" in result.message and "c1" in result.message
 
 
@@ -276,7 +365,7 @@ def test_outcome_level_support_passes_when_every_group_is_above_the_share() -> N
 
     result = outcome_level_support(design)
 
-    assert result.passed and not result.details["prior_only_groups"]
+    assert result.passed and not result.details["prior_tail_groups"]
 
 
 def test_outcome_level_support_threshold_is_a_parameter_and_read_from_config() -> None:

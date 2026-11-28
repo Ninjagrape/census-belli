@@ -125,6 +125,7 @@ def run_gates(
     spans: np.ndarray,
     pooled: PooledFit,
     joint: PooledFit | None,
+    joint_beta_mcse: float | None = None,
     prior_pp: PriorPredictive,
     ppc_draws: PosteriorDraws,
     ppc_x_diff: np.ndarray,
@@ -139,6 +140,8 @@ def run_gates(
         pooled: The pooled summaries.
         joint: The joint-latent comparator, or None when it did not run or
             did not converge.
+        joint_beta_mcse: Monte Carlo error of the joint fit's ``beta_force``
+            mean from its full trace, or None when unavailable.
         prior_pp: Prior predictive summaries.
         ppc_draws: Thinned draws of the representative round.
         ppc_x_diff: That round's ``x_A - x_B``.
@@ -173,6 +176,7 @@ def run_gates(
                 beta_main=pooled.beta_force_mean,
                 beta_joint_mean=joint.beta_force_mean,
                 beta_joint_sd=joint.beta_force_sd,
+                beta_joint_mcse=joint_beta_mcse,
                 beta_between_var=pooled.beta_force_between,
                 n_rounds=pooled.n_rounds,
                 skill_main=pooled.skill_mean,

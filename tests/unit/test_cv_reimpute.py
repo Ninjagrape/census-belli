@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -573,3 +574,48 @@ def test_a_priors_mismatch_with_the_rounds_is_warned_not_refused(world: SmcWorld
             _inputs(world), world.model_design, mp, N_ROUNDS, fitter, model_priors_digest(mp)
         )
     assert logs == []
+
+
+# --- per-fold scores ---
+
+
+def _hand_design(k: list[int]) -> SimpleNamespace:
+    levels = np.asarray(k, dtype=int)
+    return SimpleNamespace(n_battles=len(k), k_lo=levels, k_hi=levels.copy())
+
+
+def _one_hot(levels: list[int]) -> np.ndarray:
+    return np.eye(5)[np.asarray(levels, dtype=int)]
+
+
+def test_per_fold_scores_match_a_hand_computed_two_fold_case() -> None:
+    # Fold 0: truths 4,0,4 predicted 4,4,0 -> 1 of 3 correct, Brier (0+1+1)/3.
+    # Fold 1: truths 4,0,0 predicted exactly -> all correct, Brier 0.
+    design = _hand_design([4, 0, 4, 4, 0, 0])
+    folds = np.array([0, 0, 0, 1, 1, 1])
+    probs = _one_hot([4, 4, 0, 4, 0, 0])
+    arm = cv_module._score_arm(design, [], probs, np.full(6, np.nan), 5, folds)
+
+    per_fold = arm.metrics["per_fold"]
+    assert [f["fold"] for f in per_fold] == [0, 1]
+    assert per_fold[0]["n_predicted"] == 3
+    assert per_fold[0]["accuracy"] == pytest.approx(1 / 3)
+    assert per_fold[0]["brier"] == pytest.approx(2 / 3)
+    assert per_fold[1]["accuracy"] == pytest.approx(1.0)
+    assert per_fold[1]["brier"] == pytest.approx(0.0)
+    assert sum(f["n_predicted"] for f in per_fold) == arm.metrics["n_predicted"]
+    assert arm.metrics["binary"]["accuracy"] == pytest.approx(4 / 6)
+
+
+def test_a_failed_fold_has_no_predictions_and_none_scores() -> None:
+    design = _hand_design([4, 0, 4, 4, 0, 0])
+    folds = np.array([0, 0, 0, 1, 1, 1])
+    probs = _one_hot([4, 4, 0, 4, 0, 0])
+    probs[3:] = np.nan
+    arm = cv_module._score_arm(design, [], probs, np.full(6, np.nan), 5, folds)
+
+    failed = arm.metrics["per_fold"][1]
+    assert failed == {"fold": 1, "n_predicted": 0, "accuracy": None, "brier": None}
+    assert arm.metrics["per_fold"][0]["n_predicted"] == 3
+    assert sum(f["n_predicted"] for f in arm.metrics["per_fold"]) == arm.metrics["n_predicted"]
+    json.dumps(arm.metrics["per_fold"])

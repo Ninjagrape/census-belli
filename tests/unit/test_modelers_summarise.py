@@ -158,6 +158,9 @@ def test_optional_term_summaries_are_rubin_pooled_with_the_defender_correlation(
         reductions.append(reduce_draws(design, draws, x, 40.0, NO_WEIGHTS))
     terms = pool_reductions(design, reductions, "total_war").term_summaries
     assert set(terms) == {
+        "c1",
+        "c2",
+        "gap",
         "beta_def",
         "mu_unknown",
         "mu_unknown_rel",
@@ -167,6 +170,47 @@ def test_optional_term_summaries_are_rubin_pooled_with_the_defender_correlation(
     assert terms["beta_water_air"]["mean"] == pytest.approx(0.7)
     assert terms["beta_def"]["sd_sqrt_T"] > 0
     assert terms["beta_def"]["corr_with_mu_unknown"] > 0.9
+
+
+def test_cutpoint_terms_are_pooled_with_quantiles_and_correlations() -> None:
+    design = _design()
+    x = np.linspace(-1.0, 1.0, design.n_battles)
+    reductions = []
+    for seed in (1, 2, 3):
+        rng = np.random.default_rng(seed)
+        c1 = np.exp(rng.normal(-0.7, 0.2, K))
+        draws = replace(
+            _draws(design, seed),
+            c1=c1,
+            c2=c1 + 1.5,
+            sigma_skill=1.0 + 2.0 * c1,  # exact linear link: correlation 1
+            beta_force=-c1,  # exact negative link: correlation -1
+        )
+        reductions.append(reduce_draws(design, draws, x, 40.0, NO_WEIGHTS))
+
+    terms = pool_reductions(design, reductions, "total_war").term_summaries
+
+    for name in ("c1", "c2", "gap"):
+        entry = terms[name]
+        assert entry["q05"] <= entry["mean"] <= entry["q95"]
+        assert entry["q025"] <= entry["q05"] and entry["q95"] <= entry["q975"]
+    assert terms["gap"]["mean"] == pytest.approx(1.5)
+    assert terms["gap"]["sd_sqrt_T"] == pytest.approx(0.0, abs=1e-9)
+    assert terms["c2"]["mean"] == pytest.approx(terms["c1"]["mean"] + 1.5)
+    assert terms["c1"]["corr_with_sigma_skill"] == pytest.approx(1.0)
+    assert terms["c1"]["corr_with_beta_force"] == pytest.approx(-1.0)
+
+
+def test_identical_rounds_give_zero_fmi_for_the_cutpoint_terms() -> None:
+    design = _design()
+    reduction = reduce_draws(
+        design, _draws(design, 5), np.zeros(design.n_battles), 40.0, NO_WEIGHTS
+    )
+
+    terms = pool_reductions(design, [reduction, reduction], "total_war").term_summaries
+
+    for name in ("c1", "c2", "gap"):
+        assert terms[name]["fmi"] == pytest.approx(0.0, abs=1e-12)
 
 
 def _mu_reductions(design: ModelDesign) -> list:

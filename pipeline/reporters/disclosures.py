@@ -78,6 +78,13 @@ STATIC_DISCLOSURES: Final[tuple[str, ...]] = (
     "credits the actual result instead.",
     "Expected score is P(win) plus half of P(indecisive) under the model. It is shown as "
     "expected score, never as a win probability.",
+    "Two high-ranked generals rest largely on a single narrative tradition. About three fifths "
+    "of Khalid ibn al-Walid's credited WAR comes from the Ridda wars and the 633 Iraq campaign, "
+    "known mainly through Sayf ibn Umar's account as transmitted by al-Tabari, written "
+    "generations later and often judged embellished. Marcellus's record is five battles, all "
+    "known from Livy and Plutarch, with about two thirds of his WAR from three engagements at "
+    "Nola, and Clastidium, Numistro and Venusia are absent from the corpus. Their placements "
+    "reflect how much one surviving tradition credits them, so read them with wide uncertainty.",
     "Troop figures for the Union side at Yellow Bayou (1864) and the Pompeian side at Ruspina "
     "(46 BC) are floors: the sources count only part of the force (cavalry at Yellow Bayou, "
     "infantry at Ruspina), so both sides are understated.",

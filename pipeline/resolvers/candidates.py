@@ -992,6 +992,7 @@ async def fetch_candidates(
     *,
     batch_size: int = DEFAULT_BATCH_SIZE,
     search: bool = False,
+    failed: set[str] | None = None,
 ) -> dict[str, list[Candidate]]:
     """Ask the query service about many names, in batches.
 
@@ -1012,6 +1013,9 @@ async def fetch_candidates(
             the exact lookup could not place; see :data:`_MATCH_BY_SEARCH`.
             A search-wide failure degrades to "no extra candidates" rather
             than raising, because the exact lookup has already run.
+        failed: Optional output set; the names of every failed batch are added
+            to it, so a caller caching answers can tell "matched nothing"
+            from "was never answered".
 
     Returns:
         Each requested name mapped to its candidates. A name that was asked
@@ -1037,7 +1041,7 @@ async def fetch_candidates(
     )
 
     batches = 0
-    failed = 0
+    failed_batches = 0
     last_error = ""
 
     for start in range(0, len(names), size):
@@ -1059,7 +1063,9 @@ async def fetch_candidates(
         result = await run_query(fetcher, query)
 
         if not result.ok or not result.text:
-            failed += 1
+            failed_batches += 1
+            if failed is not None:
+                failed.update(batch)
             last_error = result.error or f"HTTP {result.status}"
             logger.warning(
                 "sparql_candidate_batch_failed",
@@ -1106,9 +1112,9 @@ async def fetch_candidates(
             indexed=indexed,
         )
 
-    if batches and failed == batches and search:
+    if batches and failed_batches == batches and search:
         logger.warning("sparql_search_lookup_failed", batches=batches, error=last_error)
-    elif batches and failed == batches:
+    elif batches and failed_batches == batches:
         logger.error(
             "sparql_candidate_lookup_total_failure",
             batches=batches,
@@ -1126,7 +1132,7 @@ async def fetch_candidates(
         "sparql_candidate_prefetch_complete",
         names=len(by_name),
         with_candidates=matched,
-        failed_batches=failed,
+        failed_batches=failed_batches,
     )
     return by_name
 
@@ -1136,6 +1142,7 @@ async def fetch_candidates_by_qid(
     qids: Sequence[str],
     *,
     batch_size: int = DEFAULT_BATCH_SIZE,
+    failed: set[str] | None = None,
 ) -> dict[str, Candidate]:
     """Fetch human entities by item id, for manual overrides.
 
@@ -1147,6 +1154,7 @@ async def fetch_candidates_by_qid(
         fetcher: A configured fetcher, supplying rate limiting and retries.
         qids: Upper-case item ids.
         batch_size: Ids per query.
+        failed: Optional output set; the ids of every failed batch are added.
 
     Returns:
         Each id the endpoint returned a human for. A human with no English
@@ -1175,6 +1183,8 @@ async def fetch_candidates_by_qid(
             logger.warning(
                 "sparql_qid_batch_failed", ids=len(batch), status=result.status, error=result.error
             )
+            if failed is not None:
+                failed.update(batch)
             continue
         for candidate, _ in _merge_rows(
             parse_sparql_bindings(result.text), names_are_aliases=False
@@ -1199,6 +1209,7 @@ async def fetch_non_person_kinds(
     names: Sequence[str],
     *,
     batch_size: int = DEFAULT_BATCH_SIZE,
+    failed: set[str] | None = None,
 ) -> dict[str, str]:
     """Find which names are the label or alias of something that is not a human.
 
@@ -1210,6 +1221,7 @@ async def fetch_non_person_kinds(
         fetcher: A configured fetcher, supplying rate limiting and retries.
         names: Surface forms that found no human candidate.
         batch_size: Names per query.
+        failed: Optional output set; the names of every failed batch are added.
 
     Returns:
         Each name that matched a non-human item, mapped to up to three of that
@@ -1230,6 +1242,8 @@ async def fetch_non_person_kinds(
         result = await run_query(fetcher, query)
         if not result.ok or not result.text:
             logger.warning("sparql_non_person_batch_failed", names=len(batch), error=result.error)
+            if failed is not None:
+                failed.update(batch)
             continue
 
         requested = {fold(name): name for name in batch}

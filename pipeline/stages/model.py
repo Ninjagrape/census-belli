@@ -34,6 +34,7 @@ row before sampling so a failed fit leaves an inspectable incomplete run.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -84,6 +85,7 @@ from pipeline.modelers.model import (
     extract_draws,
 )
 from pipeline.modelers.pool import combine_rounds
+from pipeline.modelers.priors import ModelPriors
 from pipeline.modelers.records import DesignParams, ModelDesign
 from pipeline.modelers.summarise import (
     PooledFit,
@@ -112,6 +114,8 @@ ROUND_MODEL_TYPE = "bradley_terry_round"
 JOINT_MODEL_TYPE = "bradley_terry_joint_latent"
 POOLED_MODEL_TYPE = "bradley_terry_hierarchical"
 PUBLISHED_SUFFIX = "_published"
+# One-sided 95% normal quantile, for the prior gap's q95 (a lognormal).
+_Z95 = 1.6449
 
 
 def _model_type(base: str, scale: str) -> str:
@@ -157,7 +161,26 @@ def _fit_summary(outcome: FitOutcome, draws: PosteriorDraws | None) -> dict[str,
         summary["beta_force_mean"] = float(draws.beta_force.mean())
         summary["beta_force_sd"] = float(draws.beta_force.std(ddof=1))
         summary["sigma_skill_mean"] = float(draws.sigma_skill.mean())
+        # Report-only: the gap's upper tail is prior-driven when no fitted
+        # battle is decisive, so it is logged per fit to watch it drift.
+        summary["cutpoints"] = {
+            "c1": _quantile_summary(draws.c1),
+            "c2": _quantile_summary(draws.c2),
+            "gap": _quantile_summary(draws.c2 - draws.c1),
+        }
     return summary
+
+
+def _quantile_summary(values: np.ndarray) -> dict[str, float]:
+    """Mean, sd and the 5/50/95% quantiles of one thinned draw vector."""
+    q05, q50, q95 = (float(q) for q in np.quantile(values, [0.05, 0.5, 0.95]))
+    return {
+        "mean": float(values.mean()),
+        "sd": float(values.std(ddof=1)) if values.size > 1 else 0.0,
+        "q05": q05,
+        "q50": q50,
+        "q95": q95,
+    }
 
 
 def _begin(conn: Any, owns_connection: bool, **kwargs: Any) -> int:
@@ -241,6 +264,27 @@ def _run_round_task(task: _RoundTask) -> _RoundDone:
     return _RoundDone(outcome.stripped(), reduction, draws if task.keep_draws else None, summary)
 
 
+def _beta_force_mcse(beta_force: np.ndarray) -> float | None:
+    """Monte Carlo error of the mean of the thinned ``beta_force`` draws.
+
+    The joint gate compares ``beta_joint_mean``, the mean of the thinned draws,
+    so the error must be of that same mean. The full trace would understate it
+    by the thinning factor. None when fewer than 4 draws or not finite.
+    """
+    import arviz as az  # noqa: PLC0415 - deferred like the other arviz users
+
+    x = np.asarray(beta_force, dtype=float).reshape(-1)
+    if x.size < 4:
+        return None
+    try:
+        # arviz returns a length-1 array for one chain; take the scalar explicitly.
+        value = float(np.asarray(az.mcse(x[None, :], method="mean")).reshape(-1)[0])
+    except Exception as exc:  # report-only field: never lose the joint fit over it
+        logger.warning("joint_beta_force_mcse_failed", error=str(exc))
+        return None
+    return value if np.isfinite(value) else None
+
+
 def _run_joint_task(task: _JointTask) -> _JointDone:
     """Fit the comparator, degrading to an ``error`` result if it raises.
 
@@ -263,7 +307,9 @@ def _run_joint_task(task: _JointTask) -> _JointDone:
             draws = thin_draws(extract_draws(outcome.idata, design), mp.draws_kept_per_round)
             reduction = reduce_draws(design, draws, None, mp.replacement_percentile, mp.aggregation)
             fit = summarise_single(design, reduction, mp.rank_by)
-        return _JointDone(outcome.stripped(), fit, _fit_summary(outcome, draws))
+        summary = _fit_summary(outcome, draws)
+        summary["beta_force_mcse"] = None if draws is None else _beta_force_mcse(draws.beta_force)
+        return _JointDone(outcome.stripped(), fit, summary)
     except Exception as exc:
         return _JointDone(None, None, None, str(exc), type(exc).__name__)
 
@@ -658,6 +704,24 @@ def _pooled_term_summaries(pooled: PooledFit) -> dict[str, dict[str, float]]:
     }
 
 
+def _cutpoint_summary(pooled: PooledFit, priors: ModelPriors) -> dict[str, Any]:
+    """Pooled c1, c2 and gap against the gap's prior (report-only).
+
+    The gap, not c2, is compared with the prior: c2's prior also carries c1's,
+    so a c2 quantile is not a clean read of what the data added. With no fitted
+    battle decisive the gap's upper tail is prior-driven, and a ratio near 1
+    says the data did not pull it in.
+    """
+    terms = {name: pooled.term_summaries.get(name) for name in ("c1", "c2", "gap")}
+    gap = terms["gap"]
+    prior_q95 = math.exp(priors.log_gap_mu + _Z95 * priors.log_gap_sd)
+    return {
+        **terms,
+        "gap_prior": {"q50": math.exp(priors.log_gap_mu), "q95": prior_q95},
+        "gap_q95_ratio": None if gap is None else gap["q95"] / prior_q95,
+    }
+
+
 def _mu_convergence(reference: dict[str, Any] | None) -> dict[str, Any]:
     """Per mu_* variable, its worst-round max rhat and min bulk ESS.
 
@@ -704,6 +768,7 @@ def _pooled_diagnostics(
     type_counts: dict[str, int],
     design_params: DesignParams,
     aggregation: dict[str, Any] | None,
+    priors: ModelPriors,
 ) -> dict[str, Any]:
     """The pooled ``model_runs.diagnostics`` payload."""
     circ = next((g for g in gates if g.name == "circularity_check"), None)
@@ -727,6 +792,7 @@ def _pooled_diagnostics(
         },
         "defender_term": _defender_term_summary(design, design_params, pooled),
         "pooled_terms": None if pooled is None else _pooled_term_summaries(pooled),
+        "cutpoints": None if pooled is None else _cutpoint_summary(pooled, priors),
         "mean_named_skill": None if pooled is None else pooled.mean_named_skill,
         "mu_convergence": _mu_convergence(combined.get("reference")),
         "force_groups": _force_group_summary(design, design_params, pooled),
@@ -860,6 +926,7 @@ def _run_body(
             spans=spans,
             pooled=pooled,
             joint=None if joint is None else joint.fit,
+            joint_beta_mcse=None if joint is None else joint.summary.get("beta_force_mcse"),
             prior_pp=pp,
             ppc_draws=kept[0],
             ppc_x_diff=kept[1],
@@ -984,6 +1051,7 @@ def _finish(
             type_counts=type_counts,
             design_params=mp.design,
             aggregation=aggregation,
+            priors=mp.priors,
         ),
     )
     if owns_connection:

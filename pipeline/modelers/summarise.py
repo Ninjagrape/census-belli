@@ -246,7 +246,12 @@ def reduce_draws(
         weights,
     )
     mean_x = effective if effective.ndim == 1 else effective.mean(axis=0)
-    term_draws: dict[str, np.ndarray] = {}
+    term_draws: dict[str, np.ndarray] = {
+        # Report-only cutpoint terms; the gap is what the prior's upper tail drives.
+        "c1": draws.c1,
+        "c2": draws.c2,
+        "gap": draws.c2 - draws.c1,
+    }
     if design.defender_term_used:
         term_draws["beta_def"] = draws.beta_def
     if draws.mu_unknown is not None:
@@ -315,13 +320,28 @@ def _term_summaries(reductions: Sequence[RoundReduction]) -> dict[str, dict[str,
         result = rubin([r.term_draws[name][:, None] for r in reductions])
         mixed = mixture([r.term_draws[name][:, None] for r in reductions])
         lo, hi = widen_interval(mixed, result.total, _CI95)
+        lo90, hi90 = widen_interval(mixed, result.total, _CI90)
         out[name] = {
             "mean": float(result.mean[0]),
             "sd_sqrt_T": float(result.sd[0]),
             "fmi": float(result.fmi[0]),
             "q025": float(lo[0]),
             "q975": float(hi[0]),
+            "q05": float(lo90[0]),
+            "q95": float(hi90[0]),
         }
+    if "c1" in names:
+        # c1 trades off against the slope (a steeper slope stretches eta) and
+        # against the skill scale, so these say how separately it is identified.
+        # Thinned to the same K per round as the term draws, so rows align.
+        pooled_c1 = mixture([r.term_draws["c1"][:, None] for r in reductions])[:, 0]
+        for key, attr in (
+            ("corr_with_sigma_skill", "sigma_skill"),
+            ("corr_with_beta_force", "beta_force"),
+        ):
+            other = mixture([getattr(r, attr)[:, None] for r in reductions])[:, 0]
+            corr = np.corrcoef(pooled_c1, other)[0, 1] if pooled_c1.size > 1 else np.nan
+            out["c1"][key] = float(corr)
     if {"beta_def", "mu_unknown"} <= names:
         # A defender edge and an unknown-side level can absorb the same shift,
         # so their correlation says how separately the data identifies them.

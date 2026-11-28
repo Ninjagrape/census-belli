@@ -51,6 +51,13 @@ params:
   # that cache only and never use the network.
   use_infobox_wikilinks: true
   wikilink_max_page_fetches: 2000   # redirect page fetches per run; the rest wait for the next run
+  # Cache of Wikidata lookup answers in data/processed/resolve/wikidata_cache.json.
+  # Saves the 10-25 minute SPARQL pass on a refit and keeps candidate text stable
+  # between runs. Entries older than the TTL are refetched; refresh ignores and
+  # overwrites every entry (set it for one run when Wikidata has been edited).
+  wikidata_cache_enabled: true
+  wikidata_cache_ttl_days: 90
+  wikidata_cache_refresh: false
   rate_limit_sparql: 2.0       # seconds between queries; stricter than the article API
   respect_robots: true
 

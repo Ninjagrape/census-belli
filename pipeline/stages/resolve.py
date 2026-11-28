@@ -59,8 +59,6 @@ from pipeline.resolvers import (
     career_clusters,
     collect_query_names,
     disambiguate,
-    fetch_candidates,
-    fetch_non_person_kinds,
     find_duplicate_battles,
     fold,
     group_mentions,
@@ -85,10 +83,17 @@ from pipeline.resolvers.candidates import (
     DEFAULT_BATCH_SIZE,
     DEFAULT_MAX_NAMES_PER_GROUP,
     candidate_keys,
-    fetch_candidates_by_qid,
 )
 from pipeline.resolvers.names import clean_surface, name_keys
 from pipeline.resolvers.overrides import ResolveOverrides
+from pipeline.resolvers.wikidata_cache import (
+    DEFAULT_TTL_DAYS,
+    WikidataCache,
+    cached_fetch_candidates,
+    cached_fetch_candidates_by_qid,
+    cached_fetch_non_person_kinds,
+    wikidata_cache_path,
+)
 from pipeline.resolvers.wikilinks import (
     DEFAULT_MAX_PAGE_FETCHES,
     WikilinkIndex,
@@ -885,6 +890,7 @@ async def _gather_sparql_candidates(
     qids: Sequence[str] = (),
     wikilinks: WikilinkIndex | None = None,
     max_page_fetches: int = DEFAULT_MAX_PAGE_FETCHES,
+    wikidata_cache: WikidataCache | None = None,
 ) -> PrefetchedCandidateSource:
     """Open one client and ask the query service about every group.
 
@@ -913,10 +919,54 @@ async def _gather_sparql_candidates(
         wikilinks: The article titles the infoboxes link. Their items are
             looked up (cache first) and fetched by item id with ``qids``.
         max_page_fetches: Redirect page fetches the wikilink lookup may spend.
+        wikidata_cache: Answers from earlier runs, or None to ask live every time.
+            Saved once when the lookups finish, or fail.
 
     Returns:
         A source holding the candidates and non-person verdicts found.
     """
+    try:
+        return await _gather_with_cache(
+            groups,
+            user_agent=user_agent,
+            rate_limit=rate_limit,
+            batch_size=batch_size,
+            respect_robots=respect_robots,
+            max_names_per_group=max_names_per_group,
+            search_names_per_group=search_names_per_group,
+            search_batch_size=search_batch_size,
+            threshold=threshold,
+            margin=margin,
+            qids=qids,
+            wikilinks=wikilinks,
+            max_page_fetches=max_page_fetches,
+            cache=wikidata_cache,
+        )
+    finally:
+        # Saved on failure too: a run that dies partway keeps what it learned.
+        if wikidata_cache is not None:
+            wikidata_cache.log_stats()
+            wikidata_cache.save()
+
+
+async def _gather_with_cache(
+    groups: list[MentionGroup],
+    *,
+    user_agent: str,
+    rate_limit: float,
+    batch_size: int,
+    respect_robots: bool,
+    max_names_per_group: int,
+    search_names_per_group: int,
+    search_batch_size: int,
+    threshold: float,
+    margin: float,
+    qids: Sequence[str],
+    wikilinks: WikilinkIndex | None,
+    max_page_fetches: int,
+    cache: WikidataCache | None,
+) -> PrefetchedCandidateSource:
+    """Run the three lookup passes; see :func:`_gather_sparql_candidates`."""
     lookup = [group for group in groups if _is_lookup_candidate(group)]
 
     async with httpx.AsyncClient(
@@ -931,7 +981,7 @@ async def _gather_sparql_candidates(
             respect_robots=respect_robots,
         )
         names = collect_query_names(lookup, max_names_per_group)
-        by_name = await fetch_candidates(fetcher, names, batch_size=batch_size)
+        by_name = await cached_fetch_candidates(cache, fetcher, names, batch_size=batch_size)
         source = PrefetchedCandidateSource(by_name, max_names_per_group=max_names_per_group)
 
         unsettled = [g for g in lookup if _is_unsettled(g, source, threshold, margin)]
@@ -939,8 +989,8 @@ async def _gather_sparql_candidates(
         if search_names:
             logger.info("resolve_search_fallback", groups=len(unsettled), names=len(search_names))
             source.extend(
-                await fetch_candidates(
-                    fetcher, search_names, batch_size=search_batch_size, search=True
+                await cached_fetch_candidates(
+                    cache, fetcher, search_names, batch_size=search_batch_size, search=True
                 )
             )
 
@@ -948,7 +998,9 @@ async def _gather_sparql_candidates(
         kind_names = collect_query_names(still_new, max_names_per_group)
         if kind_names:
             source.set_non_person(
-                await fetch_non_person_kinds(fetcher, kind_names, batch_size=batch_size)
+                await cached_fetch_non_person_kinds(
+                    cache, fetcher, kind_names, batch_size=batch_size
+                )
             )
         wanted = list(qids)
         if wikilinks is not None:
@@ -957,8 +1009,29 @@ async def _gather_sparql_candidates(
             )
             wanted.extend(wikilinks.required_qids())
         if wanted:
-            source.add_by_qid(await fetch_candidates_by_qid(fetcher, wanted, batch_size=batch_size))
+            source.add_by_qid(
+                await cached_fetch_candidates_by_qid(cache, fetcher, wanted, batch_size=batch_size)
+            )
         return source
+
+
+def _open_wikidata_cache(params: dict[str, Any], processed_root: Path) -> WikidataCache | None:
+    """Open the SPARQL answer cache the spec asks for.
+
+    Args:
+        params: The spec's params.
+        processed_root: The ``data/processed`` directory.
+
+    Returns:
+        The cache, or None when ``wikidata_cache_enabled`` is false.
+    """
+    if not params.get("wikidata_cache_enabled", True):
+        return None
+    return WikidataCache(
+        wikidata_cache_path(processed_root),
+        ttl_days=int(params.get("wikidata_cache_ttl_days", DEFAULT_TTL_DAYS)),
+        refresh=bool(params.get("wikidata_cache_refresh", False)),
+    )
 
 
 def _build_candidate_source(
@@ -972,6 +1045,7 @@ def _build_candidate_source(
     margin: float,
     qids: Sequence[str] = (),
     wikilinks: WikilinkIndex | None = None,
+    wikidata_cache: WikidataCache | None = None,
 ) -> CandidateSource:
     """Construct the candidate source the spec asks for.
 
@@ -988,6 +1062,7 @@ def _build_candidate_source(
             directly; the local source indexes them from disk.
         wikilinks: The linked article titles. Only the SPARQL source asks the
             network about them; the other sources read the cache alone.
+        wikidata_cache: The SPARQL answer cache, used by the SPARQL source only.
 
     Returns:
         A source. A dry run always gets the null source, because the point of
@@ -1034,6 +1109,7 @@ def _build_candidate_source(
             qids=qids,
             wikilinks=wikilinks,
             max_page_fetches=int(params.get("wikilink_max_page_fetches", DEFAULT_MAX_PAGE_FETCHES)),
+            wikidata_cache=wikidata_cache,
         )
     )
 
@@ -1373,6 +1449,7 @@ def run(spec: dict[str, Any], context: StageContext | None = None) -> StageOutco
         margin=margin,
         qids=resolve_overrides.required_qids(groups),
         wikilinks=wikilink_index,
+        wikidata_cache=_open_wikidata_cache(params, processed_root),
     )
     source.prefetch(groups)
 

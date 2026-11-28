@@ -261,3 +261,96 @@ def test_stage_diagnostics_helpers_expose_mu_terms_and_their_rhat() -> None:
     reference = {"skill": {"max_rhat": 1.9}, "mu_unattributed": {"max_rhat": 1.01}}
     assert _mu_convergence(reference) == {"mu_unattributed": {"max_rhat": 1.01}}
     assert _mu_convergence(None) == {}
+
+
+def _cutpoint_draws(n: int = 200) -> object:
+    from pipeline.modelers.model import PosteriorDraws
+
+    rng = np.random.default_rng(3)
+    c1 = np.exp(rng.normal(-0.7, 0.3, n))
+    return PosteriorDraws(
+        skills=np.zeros((n, 2)),
+        side_scores=np.zeros((n, 2)),
+        beta_force=rng.normal(0.5, 0.1, n),
+        beta_def=np.zeros(n),
+        c1=c1,
+        c2=c1 + np.exp(rng.normal(0.4, 0.3, n)),
+        sigma_skill=np.ones(n),
+    )
+
+
+def test_fit_summary_logs_cutpoint_quantiles_from_the_thinned_draws() -> None:
+    from pipeline.modelers.fitting import FitOutcome
+    from pipeline.stages.model import _fit_summary
+
+    draws = _cutpoint_draws()
+    outcome = FitOutcome(idata=None, worst={}, converged=True, attempts=[{}])  # type: ignore[arg-type]
+
+    summary = _fit_summary(outcome, draws)  # type: ignore[arg-type]
+
+    cut = summary["cutpoints"]
+    for name in ("c1", "c2", "gap"):
+        assert {"mean", "sd", "q05", "q50", "q95"} <= set(cut[name])
+        assert cut[name]["q05"] <= cut[name]["q50"] <= cut[name]["q95"]
+    assert cut["gap"]["mean"] == pytest.approx(cut["c2"]["mean"] - cut["c1"]["mean"])
+    assert cut["c1"]["mean"] == pytest.approx(draws.c1.mean())  # type: ignore[attr-defined]
+    assert "cutpoints" not in _fit_summary(outcome, None)
+
+
+def test_pooled_diagnostics_cutpoints_compare_the_gap_with_its_prior() -> None:
+    import math
+    from types import SimpleNamespace
+
+    from pipeline.modelers.priors import ModelPriors
+    from pipeline.stages.model import _cutpoint_summary, _pooled_term_summaries
+
+    entry = {"mean": 1.0, "sd_sqrt_T": 0.1, "fmi": 0.0, "q05": 0.5, "q95": 3.0}
+    pooled = SimpleNamespace(term_summaries={"c1": entry, "c2": entry, "gap": entry})
+    priors = ModelPriors(log_gap_mu=0.4, log_gap_sd=0.5)
+
+    out = _cutpoint_summary(pooled, priors)  # type: ignore[arg-type]
+
+    prior_q95 = math.exp(0.4 + 1.6449 * 0.5)
+    assert out["gap_prior"]["q50"] == pytest.approx(math.exp(0.4))
+    assert out["gap_prior"]["q95"] == pytest.approx(prior_q95)
+    assert out["gap_q95_ratio"] == pytest.approx(3.0 / prior_q95)
+    assert out["gap"] == entry and out["c1"] == entry
+    # The cutpoints appear only under their own key, not in pooled_terms.
+    assert _pooled_term_summaries(pooled) == {}  # type: ignore[arg-type]
+
+
+def test_cutpoint_summary_tolerates_missing_terms() -> None:
+    import math
+    from types import SimpleNamespace
+
+    from pipeline.modelers.priors import ModelPriors
+    from pipeline.stages.model import _cutpoint_summary
+
+    entry = {"mean": 1.0, "sd_sqrt_T": 0.1, "fmi": 0.0, "q05": 0.5, "q95": 3.0}
+    pooled = SimpleNamespace(term_summaries={"c1": entry})
+    priors = ModelPriors(log_gap_mu=0.4, log_gap_sd=0.5)
+
+    out = _cutpoint_summary(pooled, priors)  # type: ignore[arg-type]
+
+    assert out["c1"] == entry
+    assert out["c2"] is None and out["gap"] is None
+    assert out["gap_q95_ratio"] is None
+    assert out["gap_prior"]["q50"] == pytest.approx(math.exp(0.4))
+
+
+def test_beta_force_mcse_is_the_mcse_of_the_thinned_mean() -> None:
+    from pipeline.stages.model import _beta_force_mcse
+
+    rng = np.random.default_rng(0)
+    draws = rng.normal(0.0, 1.0, 500)
+    mcse = _beta_force_mcse(draws)
+
+    assert mcse is not None
+    assert mcse == pytest.approx(1.0 / np.sqrt(500), rel=0.3)
+
+
+def test_beta_force_mcse_is_none_for_fewer_than_four_draws() -> None:
+    from pipeline.stages.model import _beta_force_mcse
+
+    assert _beta_force_mcse(np.array([0.1, 0.2, 0.3])) is None
+    assert _beta_force_mcse(np.array([0.1, np.nan, 0.3, 0.4, 0.5])) is None

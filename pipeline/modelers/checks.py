@@ -46,6 +46,7 @@ __all__ = [
 
 WARNING: Final[str] = "warning"
 ERROR: Final[str] = "error"
+FOLDED_LEVELS: Final[tuple[str, ...]] = ("decisive", "ordinary", "indecisive")
 CATEGORY_NAMES: Final[tuple[str, ...]] = (
     "decisive_defeat",
     "defeat",
@@ -96,6 +97,7 @@ def circularity_check(
     beta_main: float,
     beta_joint_mean: float,
     beta_joint_sd: float,
+    beta_joint_mcse: float | None = None,
     beta_between_var: float = 0.0,
     n_rounds: int = 1,
     skill_main: np.ndarray,
@@ -118,6 +120,8 @@ def circularity_check(
     ``B / m`` is the Monte Carlo error of the pooled mean from the finite
     number of imputation rounds, which the joint sd does not include. With
     the defaults (``B = 0``, ``m = 1``) the limit is the joint-sd one.
+    The reported gap in MC-error units combines ``B / m`` with the joint fit's
+    MC error, not sampler error alone.
     This does not test the shared-error limitation (handover-log 21.7).
 
     Args:
@@ -125,6 +129,8 @@ def circularity_check(
         beta_main: Pooled ``beta_force`` mean.
         beta_joint_mean: Joint-fit ``beta_force`` mean.
         beta_joint_sd: Joint-fit ``beta_force`` sd.
+        beta_joint_mcse: Monte Carlo error of the joint ``beta_force`` mean over
+            its thinned draws, or None when unavailable.
         beta_between_var: ``B``, between-round variance of the per-round
             posterior-mean ``beta_force``.
         n_rounds: ``m``, number of imputation rounds pooled.
@@ -153,6 +159,10 @@ def circularity_check(
     mc_var = beta_between_var / n_rounds
     slope_limit = slope_sd_factor * float(np.sqrt(beta_joint_sd**2 + mc_var))
     slope_ok = slope_gap <= slope_limit
+    # Report-only: the gap in units of the Monte Carlo error of both means, so a
+    # reader can tell sampling noise from a real disagreement.
+    mc_scale = float(np.sqrt(mc_var + (beta_joint_mcse or 0.0) ** 2))
+    gap_mc_units = slope_gap / mc_scale if beta_joint_mcse is not None and mc_scale > 0 else None
 
     keep = battles_per_general >= min_battles
     if int(keep.sum()) >= _MIN_FOR_CORRELATION:
@@ -174,7 +184,12 @@ def circularity_check(
     passed = bool(slope_ok and rho_ok and overlap_ok)
     parts = [
         f"beta_force gap {slope_gap:.3f} (limit {slope_limit:.3f} = {slope_sd_factor:g} * "
-        f"sqrt(joint_sd^2 + B/m), B/m {mc_var:.4f})",
+        f"sqrt(joint_sd^2 + B/m), B/m {mc_var:.4f}; "
+        + (
+            f"{gap_mc_units:.1f} units of sqrt(B/m + joint MCSE^2))"
+            if gap_mc_units is not None
+            else "MC-error units unavailable)"
+        ),
         f"skill Spearman {rho:.3f} (min {min_spearman})",
         f"top-{n_top} overlap {overlap} (min {required:.0f})",
     ]
@@ -190,6 +205,8 @@ def circularity_check(
             "beta_force_between_var": beta_between_var,
             "n_rounds": n_rounds,
             "beta_force_limit": slope_limit,
+            "beta_force_gap_mc_units": gap_mc_units,
+            "beta_joint_mcse": beta_joint_mcse,
             "spearman": rho,
             "n_correlated": int(keep.sum()),
             "top_overlap": overlap,
@@ -378,7 +395,7 @@ def outcome_level_support(design: ModelDesign, threshold_share: float = 0.01) ->
             "counts": counts,
             "shares": shares,
             "censored": int(np.sum(~exact)),
-            "prior_only_groups": empty_groups,
+            "prior_tail_groups": empty_groups,
             "thin_groups": thin,
         },
     )
@@ -590,7 +607,13 @@ def posterior_predictive_category_check(
 
     Simulates the exact-outcome battles from the posterior and compares each
     level's observed frequency with its central ``level`` predictive interval.
-    Run it on the median round.
+    Levels are folded with ``min(k, 4 - k)`` (decisive, ordinary, indecisive)
+    on both sides: the model is invariant to swapping side A and side B, so
+    the data's arbitrary orientation (which side the corpus lists first) must
+    not decide the verdict. The five oriented levels and the observed side-A
+    win share are kept in ``details`` for reference only and are not gated.
+    When no exact-outcome battle is decisive that level is untested (its tail comes
+    from the prior) and the message says so. Run it on the median round.
 
     Args:
         design: The design.
@@ -625,25 +648,59 @@ def posterior_predictive_category_check(
     cumulative = np.cumsum(probs, axis=-1)
     u = rng.random(eta.shape)[..., None]
     simulated = np.minimum((u > cumulative).sum(axis=-1), 4)
-    sim_freq = np.stack([(simulated == k).mean(axis=1) for k in range(5)], axis=1)
-    observed = np.bincount(design.k_lo[exact], minlength=5) / n_exact
     tail = (1.0 - level) / 2.0 * 100.0
+    folded_sim = np.minimum(simulated, 4 - simulated)
+    folded_obs_k = np.minimum(design.k_lo[exact], 4 - design.k_lo[exact])
+    sim_freq = np.stack([(folded_sim == j).mean(axis=1) for j in range(3)], axis=1)
+    observed = np.bincount(folded_obs_k, minlength=3) / n_exact
     lo, hi = np.percentile(sim_freq, [tail, 100.0 - tail], axis=0)
-    outside = [CATEGORY_NAMES[k] for k in range(5) if not lo[k] <= observed[k] <= hi[k]]
+    outside = [FOLDED_LEVELS[j] for j in range(3) if not lo[j] <= observed[j] <= hi[j]]
+    n_decisive = int(np.sum(folded_obs_k == 0))
+    message = (
+        "observed outcome frequencies are inside the predictive intervals"
+        if not outside
+        else f"observed frequency outside the {level:.0%} predictive interval for: "
+        + ", ".join(outside)
+    )
+    if n_decisive == 0:
+        message += (
+            "; the decisive level is untested because no exact-outcome battle is decisive, "
+            "so its tail comes from the prior"
+        )
+    # Reference only: orientation-dependent, so never gated.
+    sim_freq5 = np.stack([(simulated == k).mean(axis=1) for k in range(5)], axis=1)
+    observed5 = np.bincount(design.k_lo[exact], minlength=5) / n_exact
+    lo5, hi5 = np.percentile(sim_freq5, [tail, 100.0 - tail], axis=0)
+    decided = design.k_lo[exact] != 2
+    side_a_share = float(np.mean(design.k_lo[exact][decided] > 2)) if decided.any() else None
+    sim_decided = (simulated != 2).sum(axis=1)
+    sim_share = np.where(
+        sim_decided > 0, (simulated > 2).sum(axis=1) / np.maximum(sim_decided, 1), np.nan
+    )
+    share_interval = (
+        [float(v) for v in np.nanpercentile(sim_share, [tail, 100.0 - tail])]
+        if np.isfinite(sim_share).any()
+        else None
+    )
     return CheckResult(
         name="posterior_predictive_category_check",
         passed=not outside,
         severity=WARNING,
-        message=(
-            "observed outcome frequencies are inside the predictive intervals"
-            if not outside
-            else f"observed frequency outside the {level:.0%} predictive interval for: "
-            + ", ".join(outside)
-        ),
+        message=message,
         details={
-            "observed": dict(zip(CATEGORY_NAMES, observed.tolist(), strict=True)),
+            "observed": dict(zip(FOLDED_LEVELS, observed.tolist(), strict=True)),
             "lower": lo.tolist(),
             "upper": hi.tolist(),
             "n_exact_battles": n_exact,
+            "n_decisive_observed": n_decisive,
+            "oriented": {
+                "observed": dict(zip(CATEGORY_NAMES, observed5.tolist(), strict=True)),
+                "lower": lo5.tolist(),
+                "upper": hi5.tolist(),
+            },
+            "side_a_win_share": {
+                "observed": side_a_share,
+                "predictive_interval": share_interval,
+            },
         },
     )
