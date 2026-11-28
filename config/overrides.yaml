@@ -3828,6 +3828,16 @@ entries:
     note: "Yi Sun-sin and Won Gyun were 0.5 unknown. Yi planned and fought the action and was wounded in it; Won Gyun was ordered to a mopping-up role and is credited with no tactical act in the article. Yi 0.90, Won 0.10 (a small share rather than zero because his squadron joined the fleet). The 1598 Sacheon battle (id 932) is already attributed and needs nothing."
     reviewed: {by: lee, "on": 2026-11-26}
 
+  - id: ov-0750
+    kind: attribution
+    target: {battle: Battle_of_Warburg-a54af458c4, side: Hanover}
+    value:
+      - {general: Q215480, role: field_commander, rank: 0, weight: 0.55}
+      - {general: Q333565, role: subordinate, rank: 1, weight: 0.45, reports_to: Q215480}
+    source: "Wikipedia, 'Battle of Warburg', lead (Granby 'charging at the head of the British cavalry') and infobox (Prince Ferdinand, Marquess of Granby); the local article is a stub with no account of the plan. britishbattles.com, 'Battle of Warburg' (https://www.britishbattles.com/seven-years/warburg.htm: Ferdinand ordered the attack and ruled that the Erbprinz's assault was not to begin until the main army had begun crossing the Diemel; the Erbprinz reconnoitred du Muy's position and planned the wide right flanking move in two columns; Granby's regiments crossed with Ferdinand's main army, force-marched to support the Erbprinz and charged the French cavalry; Spörcken worked with Bülow to seize the Diemel crossings and concentrated with the Erbprinz at Köbecke); National Army Museum, 'Marquess of Granby' (credits the victory to his cavalry and horse-artillery handling); Fortescue, A History of the British Army, vol. 2, Book X ch. ix, pp. 507-512 (archive.org historyofbritish02fortuoft), read 2026-11-28: p. 508 'Sporcke and the Hereditary Prince had meanwhile reconnoitred de Muy's position and had recommended that their own corps should turn its left flank, while Ferdinand with the main army advanced against its front'; p. 511 'Ferdinand therefore ordered Lord Granby ... to advance with the twenty-two squadrons of British cavalry and the British artillery alone'. Savory (1966) not available online, not read."
+    note: "Ferdinand and Granby were 0.5 unknown. Ferdinand was army commander, set the operation's timing and ordered the attack (britishbattles.com; Fortescue p. 511). The flanking plan was Spörcken's and the Hereditary Prince's (Erbprinz, Q58773, cf. ov-0710), who reconnoitred de Muy's position and recommended it (Fortescue p. 508); neither is on this side in the corpus, and their share is not credited to Ferdinand, whose main army arrived late (pp. 509, 511). Granby led the British cavalry and artillery that force-marched to the field and charged on Ferdinand's order, the best-attested single act. Hence Ferdinand 0.55, Granby 0.45. Confidence: medium for the ordering (two web accounts and Fortescue agree); the exact split is a judgement. Savory not read."
+    reviewed: {by: lee, "on": 2026-11-28}
+
   - id: ov-0751
     kind: outcome
     target: {battle: Battle_of_Abraq-5451f89442}

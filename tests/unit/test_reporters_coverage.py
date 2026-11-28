@@ -304,8 +304,10 @@ def test_casualty_excess_sentence_states_its_count_and_is_left_out_at_zero() -> 
     some = _joined(replace(FULL, casualty_excess_sides=27))
     one = _joined(replace(FULL, casualty_excess_sides=1))
 
-    assert "27 sides in credited battles report casualties above their troop total" in some
+    assert "Casualties exceed the troop total on 27 sides in credited battles" in some
     assert "should not be read as battle losses" in some
-    assert "1 side in credited battles reports casualties above" in one
-    assert "casualties above" not in _joined(replace(FULL, casualty_excess_sides=0))
-    assert "casualties above" not in _joined(FULL)
+    assert "Casualties exceed the troop total on 1 side in credited battles" in one
+    assert "Casualties exceed the troop total" not in _joined(
+        replace(FULL, casualty_excess_sides=0)
+    )
+    assert "Casualties exceed the troop total" not in _joined(FULL)

@@ -583,14 +583,26 @@ def test_a_failing_round_writes_no_estimates_and_the_pooled_row_says_so(
                 "WHERE model_type = 'bradley_terry_round' ORDER BY run_id DESC LIMIT 1"
             )
         ).scalar_one()
+        failed_joint_estimates = probe.execute(
+            text(
+                "SELECT COUNT(*) FROM general_skill_estimates WHERE run_id = ("
+                "SELECT MAX(run_id) FROM model_runs "
+                "WHERE model_type = 'bradley_terry_joint_latent')"
+            )
+        ).scalar_one()
     assert row[1] is not None
     assert row[2]["converged"] == "false"
     assert row[2]["estimates_written"] is False
     assert (estimates, details) == (0, 0)
-    assert joint == 1  # the successful run's row only: a failed run skips the joint fit
+    # The joint fit runs alongside the rounds, so the failed run also writes a
+    # completed joint row; it is never used and gets no estimates.
+    assert joint == 2
+    assert failed_joint_estimates == 0
+    assert row[2]["joint_run_id"] is None
     assert len(round_attempts) == 2  # retried once, never dropped
     assert round_attempts[1]["target_accept"] == pytest.approx(0.95)
-    assert _count_runs(engine) == before + 2  # one round row and the pooled row
+    # one round row, the unused joint row and the pooled row
+    assert _count_runs(engine) == before + 3
     report = json.loads(
         (tmp_path / f"run{row[0]}" / "gate_report.json").read_text(encoding="utf-8")
     )

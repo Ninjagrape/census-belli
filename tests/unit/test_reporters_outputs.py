@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -144,6 +145,21 @@ def test_report_md_embeds_figures_with_forward_slash_paths() -> None:
 
     assert "(figures/forest_top.png)" in report
     assert "\\" not in re.findall(r"!\[[^\]]*\]\(([^)]*)\)", report)[0]
+
+
+def test_coverage_sentences_are_printed_once() -> None:
+    coverage = "Only six of ten battles in scope carry troop counts."
+    other = "Technology is not modelled."
+    base = _view()
+    v = replace(base, disclosures=(coverage, other), coverage_disclosures=(coverage,))
+
+    report = render_markdown(v, [])
+
+    assert report.count(_esc(coverage)) == 1
+    assert report.count(_esc(other)) == 1
+    disclosures_section = report.split("## Disclosures")[1].split("\n## ")[0]
+    assert _esc(other) in disclosures_section
+    assert _esc(coverage) not in disclosures_section
 
 
 def test_user_facing_text_has_no_long_dashes() -> None:

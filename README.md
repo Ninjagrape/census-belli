@@ -8,14 +8,14 @@ math proves it"](https://towardsdatascience.com/napoleon-was-the-best-general-ev
 which borrowed baseball's WAR framework for generals. This project keeps the
 framework and rebuilds the data and the statistics underneath it.
 
-> **Status: draft ranking, pending a final set of corrections.** All nine
-> pipeline stages run end to end on a 1,652-battle corpus with 499 cited
-> manual corrections applied. The current fit (model run 293, November 2026)
-> converges, predicts held-out battles at 68% accuracy, and passed both a
-> statistical review and a domain review, which judged it publishable once a
-> few row-level fixes are applied. Those fixes are expected to move no top-20
-> general by more than a rank or two, and a refit with them is under way.
-> Treat the numbers below as a draft. See [Findings so far](#findings-so-far)
+> **Status: draft ranking.** All nine pipeline stages run end to end on a
+> 1,652-battle corpus with 503 cited manual corrections applied. The current
+> fit (model run 337, November 2026) converges, predicts held-out battles at
+> 69% accuracy, and passed both a statistical review and a domain review. It
+> is the refit that applied the row-level fixes those reviews asked for, and
+> it left the top 20 unchanged apart from one swap of neighbours. The ranking
+> is still marked a draft while the remaining caveats are open. Treat the
+> numbers below as a draft. See [Findings so far](#findings-so-far)
 > and [Known limitations](#known-limitations).
 
 ## What this adds to the original
@@ -204,7 +204,7 @@ the infobox leaves to the prose. These go in `config/overrides.yaml`, one
 entry per correction, each with a citation and a reviewer. The stage that
 owns each field re-applies its entries on every run, after its own logic, and
 a gate fails the run if any entry stops matching its target. The current file
-holds 499 entries, drafted by a domain-review agent and read and approved by
+holds 503 entries, drafted by a domain-review agent and read and approved by
 the project owner.
 
 ### Evaluation and review
@@ -221,7 +221,7 @@ review of the inference.
 
 ## Findings so far
 
-**Draft.** Model run 293, November 2026, on the 1,652-battle corpus with 499
+**Draft.** Model run 337, November 2026, on the 1,652-battle corpus with 503
 corrections applied. The model credits 1,523 battles and 2,852 generals; 511
 have three or more credited battles and form the headline ranking. Every
 row's interval overlaps the next row's, so neighbouring positions are not
@@ -230,23 +230,23 @@ are in the report the pipeline writes (`data/<corpus>/processed/report/`).
 
 | # | General | Battles | WAR (95% interval) |
 |---|---|---|---|
-| 1 | Napoleon | 77 | 15.2 (10.6 to 19.6) |
-| 2 | Khalid ibn al-Walid * | 33 | 11.0 (8.1 to 13.7) |
-| 3 | Julius Caesar | 21 | 8.1 (4.9 to 11.0) |
-| 4 | Duke of Wellington | 31 | 7.1 (3.5 to 10.4) |
-| 5 | Hannibal | 26 | 6.1 (2.1 to 10.0) |
-| 6 | Alexander the Great | 16 | 4.5 (2.5 to 6.4) |
-| 7 | Frederick II of Prussia | 22 | 4.3 (0.7 to 7.9) |
+| 1 | Napoleon | 77 | 15.3 (10.6 to 19.8) |
+| 2 | Khalid ibn al-Walid * | 33 | 10.9 (8.1 to 13.8) |
+| 3 | Julius Caesar | 21 | 8.2 (5.0 to 11.0) |
+| 4 | Duke of Wellington | 31 | 7.3 (3.6 to 10.6) |
+| 5 | Hannibal | 26 | 6.2 (2.1 to 10.1) |
+| 6 | Alexander the Great | 16 | 4.6 (2.6 to 6.5) |
+| 7 | Frederick II of Prussia | 22 | 4.3 (0.5 to 7.9) |
 | 8 | Jean-de-Dieu Soult | 30 | 3.8 (1.0 to 6.6) |
-| 9 | André Masséna | 37 | 3.3 (0.9 to 5.6) |
-| 10 | Louis-Gabriel Suchet | 18 | 3.0 (0.5 to 5.5) |
-| 11 | Nathan Bedford Forrest | 18 | 2.8 (0.9 to 4.5) |
-| 12 | Yi Sun-sin | 12 | 2.6 (1.0 to 4.3) |
-| 13 | Michel Ney | 35 | 2.6 (0.5 to 4.8) |
+| 9 | André Masséna | 37 | 3.3 (0.9 to 5.7) |
+| 10 | Louis-Gabriel Suchet | 18 | 3.1 (0.5 to 5.5) |
+| 11 | Nathan Bedford Forrest | 18 | 2.8 (0.8 to 4.5) |
+| 12 | Michel Ney | 35 | 2.6 (0.6 to 4.8) |
+| 13 | Yi Sun-sin | 12 | 2.6 (1.0 to 4.4) |
 | 14 | Marcus Claudius Marcellus ** | 5 | 2.5 (1.0 to 3.6) |
-| 15 | Belisarius | 12 | 2.0 (0.4 to 3.8) |
-| 16 | Joachim Murat | 20 | 2.0 (0.6 to 3.4) |
-| 17 | Charles XIV John of Sweden | 14 | 2.0 (0.6 to 3.1) |
+| 15 | Belisarius | 12 | 2.1 (0.4 to 3.9) |
+| 16 | Joachim Murat | 20 | 2.1 (0.6 to 3.5) |
+| 17 | Charles XIV John of Sweden | 14 | 2.0 (0.6 to 3.2) |
 | 18 | Louis-Nicolas Davout | 18 | 1.9 (0.7 to 3.0) |
 | 19 | Jean Baptiste Kléber | 12 | 1.9 (0.2 to 3.5) |
 | 20 | Totila | 6 | 1.9 (0.2 to 3.4) |
@@ -262,16 +262,18 @@ sources.
 - The fit is sound: every imputation round converged, and the statistical
   review passed the sampler, pooling, imputation and WAR arithmetic, with
   notes.
-- Held-out accuracy is 68% on 1,409 battles (against 50% for orientation-free
+- Held-out accuracy is 69% on 1,409 battles (against 50% for orientation-free
   prediction), with a Brier score of 0.20. The 75% of the earlier
   236-battle fit is not comparable: that corpus was much smaller and built
   around famous careers.
-- The top of the ranking is stable: the refit-to-refit noise floor keeps 18 of
-  the top 20, and every sensitivity variant keeps at least 15. The top 50 did
-  not change membership against the previous reviewed fit.
+- The top of the ranking is stable: the refit-to-refit noise floor keeps 19 of
+  the top 20, and every sensitivity variant keeps at least 16. Against run 293
+  the top 20 has the same members (Ney and Yi Sun-sin swap places 12 and 13),
+  and the top 50 gained and lost no one, with no general moving more than
+  three places.
 - Imputation of missing troop numbers now conditions on outcomes in a way
   compatible with the outcome model, so the force effect is no longer
-  attenuated (pooled force slope 0.79 against 0.88 on battles where both sides
+  attenuated (pooled force slope 0.77 against 0.89 on battles where both sides
   are measured, and the circularity check passes).
 
 **What to read with care.**
@@ -291,10 +293,17 @@ sources.
 - **The article prose was not read.** Everything comes from infoboxes,
   structured data and targeted requests.
 
-**Pending corrections before this is final.** Abraq (Khalid's campaign
-against the rebel tribes) carries the corpus's only "decisive" outcome and a
-contested commander weight; Chaeronea's allied side is labelled Athens only
-and understates its dead. A refit with these fixed is under way.
+**Corrections in this refit.** Abraq (Khalid's campaign against the rebel
+tribes) was recoded from the corpus's only "decisive" outcome to a plain
+victory or defeat, and Hibal's attribution there was reduced; the Chaeronea
+Greek side was relabelled as the allied city-states. A gate now fails the run
+if any outcome grade holds a tiny nonzero share of battles.
+
+**Chaeronea casualties.** The stored casualty figure for the Athenian-Theban
+side understates its losses. Diodorus (16.86) records more than 1,000
+Athenians killed and 2,000 captured, with the Thebans also heavy, so the
+stored figure is a lower bound of unknown size. Casualties do not enter the
+model or the ranking.
 
 ## Getting started
 
@@ -402,8 +411,8 @@ the corrections in place, and passed apart from two tests that assumed an
 empty corrections file; those two have since been fixed and pass on their
 own. The statistical recovery tests pass on synthetic data.
 
-Not yet proven: a final ranking (the draft above awaits one more refit); any
-billed API call; quality-gate thresholds beyond fixtures and this one corpus;
+Not yet proven: a final ranking (the draft above stays a draft while the
+caveats under Known limitations are open); any billed API call; quality-gate thresholds beyond fixtures and this one corpus;
 CI on the current code. The gold sets used to check extraction, resolution and reconciliation
 were built by agents and are not yet reviewed by a person.
 

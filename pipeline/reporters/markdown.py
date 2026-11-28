@@ -341,5 +341,9 @@ def render_markdown(
         figures=_figure_lines(figure_names),
         coverage=_coverage_section(view, coverage_figures),
         # Evaluate's disclosures are file input, so they are escaped like names.
-        disclosures="\n".join(f"- {_esc(d)}" for d in view.disclosures),
+        # Coverage sentences are already printed under "Data coverage and caveats"; the
+        # combined list stays whole in rankings.json and the explorer.
+        disclosures="\n".join(
+            f"- {_esc(d)}" for d in view.disclosures if d not in view.coverage_disclosures
+        ),
     )

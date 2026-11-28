@@ -88,6 +88,10 @@ STATIC_DISCLOSURES: Final[tuple[str, ...]] = (
     "Troop figures for the Union side at Yellow Bayou (1864) and the Pompeian side at Ruspina "
     "(46 BC) are floors: the sources count only part of the force (cavalry at Yellow Bayou, "
     "infantry at Ruspina), so both sides are understated.",
+    "Chaeronea (338 BC): the stored casualty figure for the Athenian-Theban side (490) "
+    "understates its losses; Diodorus 16.86 gives more than 1,000 Athenians killed and 2,000 "
+    "captured, and the Thebans also lost heavily, so the figure is a lower bound of unknown "
+    "size. Casualties do not enter the model or the ranking.",
     INTERVAL_METHOD_NOTE,
 )
 
@@ -503,10 +507,10 @@ def _casualties(c: CoverageStats) -> str | None:
     if not n:
         return None
     return (
-        f"{_plural(n, 'side')} in credited battles {_verb(n, 'reports', 'report')} casualties "
-        "above their troop total; the casualty figure usually counts civilians or prisoners or "
-        "covers a wider scope than the troop figure, so those casualty estimates should not be "
-        "read as battle losses. Casualties do not enter the model or the ranking."
+        f"Casualties exceed the troop total on {_plural(n, 'side')} in credited battles; the "
+        "casualty figure usually counts civilians or prisoners or covers a wider scope than "
+        "the troop figure, so those casualty estimates should not be read as battle losses. "
+        "Casualties do not enter the model or the ranking."
     )
 
 
