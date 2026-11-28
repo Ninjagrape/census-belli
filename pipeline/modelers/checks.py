@@ -325,7 +325,8 @@ def outcome_level_support(design: ModelDesign, threshold_share: float = 0.01) ->
     counts for no grade group and is tallied as ``censored``; every battle,
     censored or not, is in the share denominator.
 
-    A group with 0 battles passes: its cutpoint is prior-only, which leaves
+    A group with 0 battles passes: its cutpoint stays bounded from below by the
+    ordinary battles, and only its upper tail comes from the prior, which leaves
     expected WAR untouched because that depends on ``c1`` alone. A group with
     ``0 < count < threshold_share * n_battles`` fails: the cutpoint rests on a
     handful of battles.
@@ -348,7 +349,7 @@ def outcome_level_support(design: ModelDesign, threshold_share: float = 0.01) ->
     shares = {g: (c / n if n else 0.0) for g, c in counts.items()}
     floor = threshold_share * n
     thin = sorted(g for g, c in counts.items() if 0 < c < floor)
-    prior_only = sorted(g for g, c in counts.items() if c == 0)
+    empty_groups = sorted(g for g, c in counts.items() if c == 0)
     tally = ", ".join(f"{g} {counts[g]} ({shares[g]:.2%})" for g in counts)
     parts: list[str] = []
     if thin:
@@ -356,12 +357,12 @@ def outcome_level_support(design: ModelDesign, threshold_share: float = 0.01) ->
             "thin support (under "
             f"{threshold_share:.1%} of {n} battles): " + ", ".join(f"{g} {counts[g]}" for g in thin)
         )
-    if prior_only:
+    if empty_groups:
         parts.append(
             "no battles in "
-            + ", ".join(prior_only)
-            + "; that group's cutpoint is prior-only, which does not affect expected WAR "
-            "(it depends on c1 alone)"
+            + ", ".join(empty_groups)
+            + "; that group's cutpoint has its upper tail from the prior, which does not "
+            "affect expected WAR (it depends on c1 alone)"
         )
     return CheckResult(
         name="outcome_level_support",
@@ -377,7 +378,7 @@ def outcome_level_support(design: ModelDesign, threshold_share: float = 0.01) ->
             "counts": counts,
             "shares": shares,
             "censored": int(np.sum(~exact)),
-            "prior_only_groups": prior_only,
+            "prior_only_groups": empty_groups,
             "thin_groups": thin,
         },
     )

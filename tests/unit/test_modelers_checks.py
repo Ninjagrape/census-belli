@@ -251,7 +251,7 @@ def test_outcome_level_support_empty_decisive_group_passes_as_prior_only() -> No
     assert result.passed and result.severity == "error"
     assert result.details["counts"] == {"decisive": 0, "ordinary": 60, "indecisive": 40}
     assert result.details["prior_only_groups"] == ["decisive"]
-    assert "prior-only" in result.message and "c1" in result.message
+    assert "upper tail from the prior" in result.message and "c1" in result.message
 
 
 def test_outcome_level_support_thin_group_fails() -> None:

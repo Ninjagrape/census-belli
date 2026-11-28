@@ -263,8 +263,9 @@ quality_checks:
       Groups are decisive (levels 0 and 4, the c2 cutpoint), ordinary (1 and 3)
       and indecisive (2). Fails when a group has 0 < count < 1% of fitted
       battles (config gates.outcome_level_min_share), which pins its cutpoint
-      on a few battles. A group with no battles passes: the cutpoint is
-      prior-only, which does not affect expected WAR (it depends on c1 alone).
+      on a few battles. A group with no battles passes: its cutpoint stays
+      bounded from below by the ordinary battles, and only its upper tail comes
+      from the prior, which does not affect expected WAR (it depends on c1 alone).
       Interval-censored grade-disagreement battles count for no group. Counts
       and shares per group are in the gate's details.
 
