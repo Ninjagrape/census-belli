@@ -886,7 +886,8 @@ def test_a_side_failing_only_its_mcse_is_written_with_a_widened_interval(
 
     conn = engine.connect()
     try:
-        spec = _load_spec(tmp_path)
+        # The patches live in this process; spawned fit workers would not see them.
+        spec = _load_spec(tmp_path, parallel_fits=1)
         reconcile_stage.run(spec, context=StageContext(db_conn=conn))
         rows = {
             side_id: (value, lo, hi, run_id)

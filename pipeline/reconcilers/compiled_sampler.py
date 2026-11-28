@@ -113,6 +113,18 @@ def _signature(model: pm.Model, key: Hashable) -> Hashable:
     return (key, data, coords)
 
 
+def _shared_names(compiled: Any) -> set[str]:
+    """Names of the shared variables a compiled nutpie model knows.
+
+    nutpie 0.16.11 maps variables to keys in ``shared_var_keys``; 0.16.8 (the
+    CI lock) has no such attribute and keys ``shared_data`` by variable name.
+    """
+    var_keys = getattr(compiled, "shared_var_keys", None)
+    if var_keys is not None:
+        return {var.name for var in var_keys}
+    return set(compiled.shared_data)
+
+
 def _compiled_for(model: pm.Model, key: Hashable) -> Any:
     """The compiled model for ``model``, from the cache when safe."""
     import nutpie  # noqa: PLC0415 - deferred, see module docstring of reconcilers.model
@@ -127,7 +139,7 @@ def _compiled_for(model: pm.Model, key: Hashable) -> Any:
         while len(_CACHE) > _MAX_CACHED:
             _CACHE.popitem(last=False)
         return cached
-    known = {var.name for var in cached.shared_var_keys}
+    known = _shared_names(cached)
     unknown = sorted(v.name for v in model.data_vars if v.name not in known)
     if unknown:
         # A data var the compiled model never saw would be silently ignored by

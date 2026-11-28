@@ -340,6 +340,20 @@ def test_structure_key_rejects_unsupported_parts_but_hashes_the_real_ones(
             structure_key(bad)
 
 
+@dataclasses.dataclass(frozen=True)
+class _SharedVar:
+    name: str
+
+
+def test_shared_names_reads_both_nutpie_layouts() -> None:
+    keyed = SimpleNamespace(
+        shared_var_keys={_SharedVar("a"): "k0", _SharedVar("b"): "k1"},
+    )
+    assert compiled_sampler._shared_names(keyed) == {"a", "b"}  # noqa: SLF001
+    by_name = SimpleNamespace(shared_data={"a": 1, "b": 2})
+    assert compiled_sampler._shared_names(by_name) == {"a", "b"}  # noqa: SLF001
+
+
 def test_unknown_data_var_recompiles_and_warns(
     design_and_x: tuple[ModelDesign, np.ndarray],
 ) -> None:
