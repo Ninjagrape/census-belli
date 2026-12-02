@@ -75,6 +75,52 @@ description: >
   Evaluate's +/-1 sd g_unlabelled variant tests misspecification of g's posterior
   mean (the rounds already carry theta), not what the approximation misses.
 
+  Bound rows are conditioned on, not dropped (params.bound_likelihood_in_impute).
+  A side with no point row but a stated "at least X" or "up to X" figure used to be
+  imputed as if it had no report, so its draw ignored the bound. Reconcile's neutral
+  fit exports its bound rows (the bnd_* npz keys: side, log X, direction, the row's
+  offset c with its loadings on the shared parameters, the row sd and the per-draw
+  mean excess nu of each direction, "up to" and "at least"; nu is the exponential's
+  mean, not a rate). Reconcile reads a bound as a noisy report plus a one-sided
+  excess, so each row is a Gaussian pseudo-observation of the side's latent log
+  troops at log X - c +- e with sd s, e >= 0 exponential with mean nu. The draw is
+  exact by data augmentation: for the k bound rows of a battle the excess vector is
+  drawn jointly from the k-variate normal that the battle prior, point likelihoods
+  and pseudo-observations imply, truncated to the positive orthant (a truncated
+  normal for k = 1; for k >= 2 exact exponential-envelope rejection when every
+  tilt b = -Q mean is positive, otherwise exact rejection from the untruncated
+  normal, then Gibbs sweeps for what is left; a mixed-tilt battle, with some b
+  entry non-positive, goes to Gibbs for every candidate); sequential per-row
+  conditioning is not exact and is not used.
+  Then the battle is drawn from its usual conditional Gaussian with the
+  pseudo-observations added. A bound battle integrates the unseen polity and
+  commander effects into the shared prior covariance (tau^2 added) instead of
+  fixing one prior draw, because a fixed draw far from the floor piles the
+  conditioned draws at the floor; the draw is then no longer shared across battles
+  that use the same unseen level. The substantive-model proposals (marginal_proposer)
+  and the covariate-only draws behind the outcome fit's x_diff prior use the same
+  step, so the proposals match that prior. Values: exgaussian (default, reconcile's
+  soft bound), censored (the censored-normal likelihood of reconcile's pm.Censored,
+  Phi(d(y - z) / s), i.e. 1/nu = 0: a sensitivity variant) and off
+  (ignore bounds, identical to the behaviour before the export). A draws file with
+  no bnd_* keys runs as off and logs impute_bound_rows_absent. Documented
+  approximations: the covariate model's MvNormal is fitted without the bound rows
+  (it sees only point-observed sides); only rows on sides with no point row are
+  used; reconcile's likelihood_family must be normal (the export refuses otherwise).
+  MNAR delta: bound-conditioned sides are excluded from mnar_delta, because the
+  bound already says where the total lies and shifting it would push the draw across
+  the stated figure. Report-only diagnostics (gate_report bound_sides, and under smc
+  when substantive): per direction, the share of draws on the wrong side of the
+  figure against the model-implied P(e < noise), the median excess, the share
+  outside reconcile's q05 ("at least") or q95 ("up to") of mu_side, and the
+  truncated-MVN sampler counts (gibbs_battles, the distinct battles that ever
+  reached Gibbs, gibbs_battle_rounds, gibbs_candidates, exponential_rejection_candidates,
+  untruncated_rejection_candidates, truncnorm_candidates); the Gibbs warning is logged
+  once per round. The run's mode and bound_conditioned side count are stored under
+  diagnostics.bound_sides, which the report's troop-coverage wording reads. The
+  count of loader-excluded arm-level rows is not exported to impute and is not
+  reported.
+
   Runs once per scale. neutral (primary) reads reconcile's regime-neutral
   fit (data/processed/reconcile/neutral_draws_run{run_id}.npz) and its exported
   per-side likelihood; published (sensitivity) reads
@@ -128,6 +174,9 @@ params:
   slope_gate_min_n: 10
   published_default_sd: 1.0           # log sd when a published estimate has no interval
   propagate_shared_error: true        # neutral scale: carry reconcile's g_unlabelled/a_era error across battles
+  # 'exgaussian' (default): condition bound-only sides' draws on reconcile's soft bound;
+  # 'censored': hard bound (sensitivity variant); 'off': ignore bounds as before.
+  bound_likelihood_in_impute: exgaussian
 
   # 'covariate': outcome is a covariate (beta_out) of the imputation model.
   # 'substantive' (default): beta_out is dropped; each battle's draw is accepted against the

@@ -25,8 +25,10 @@ def _side_reports(wikitext: str, side: int = 0) -> list:
 
 
 def _derived(reports: list) -> float | None:
+    # A closed list with ranges gives a lower and an upper row; the first is
+    # the lower end (or the only point).
     found = [r.reported_value for r in reports if r.page_or_section == DERIVED]
-    assert len(found) <= 1
+    assert len(found) <= 2
     return found[0] if found else None
 
 
@@ -49,7 +51,11 @@ def test_okinawa_kamikazes_are_not_summed_as_men() -> None:
 
 def test_croix_dorade_engineers_and_sappers_join_the_arms() -> None:
     assert _derived(_fixture("croix_dorade_strength", 0)) == 950
-    assert _derived(_fixture("croix_dorade_strength", 1)) == 1830
+    # "cavalry reserves" is a formation name and may have fought, and at 1,600-2,000
+    # men it outweighs the 230 left, so a floor of 230 would be far too low: the
+    # side gets no derived row at all and is left to its other rows.
+    french = [r for r in _fixture("croix_dorade_strength", 1) if r.page_or_section == DERIVED]
+    assert french == []
 
 
 def test_stored_branches_are_unchanged() -> None:

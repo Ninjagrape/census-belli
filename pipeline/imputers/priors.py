@@ -14,6 +14,7 @@ from typing import Any, Final
 import structlog
 import yaml
 
+from pipeline.imputers.records import BOUND_MODES
 from pipeline.paths import data_path
 
 __all__ = [
@@ -98,6 +99,10 @@ class ImputeParams:
     )
     draws_path: str | None = None
     propagate_shared_error: bool = True
+    # How impute treats "at least X" / "up to X" rows of sides with no point row:
+    # 'exgaussian' conditions on reconcile's soft bound, 'censored' on a hard bound (the
+    # sensitivity variant), 'off' ignores them (the behaviour before the bound export).
+    bound_likelihood_in_impute: str = "exgaussian"
     # 'covariate': outcome is a covariate (beta_out) of the imputation model, as
     # before. 'substantive': beta_out is dropped and each battle's draw is
     # accepted against the outcome model (SMC-FCS, handover-log 44 18.10/18.11).
@@ -139,6 +144,12 @@ class ImputeParams:
         if scale not in ("neutral", "published"):
             raise ValueError(f"params.scale must be 'neutral' or 'published', got {scale!r}")
         draws_path = params.get("draws_path")
+        bound_mode = str(params.get("bound_likelihood_in_impute", d.bound_likelihood_in_impute))
+        if bound_mode not in BOUND_MODES:
+            raise ValueError(
+                f"params.bound_likelihood_in_impute must be one of {BOUND_MODES}, "
+                f"got {bound_mode!r}"
+            )
         conditioning = str(params.get("outcome_conditioning", d.outcome_conditioning))
         if conditioning not in OUTCOME_CONDITIONING:
             raise ValueError(
@@ -177,6 +188,7 @@ class ImputeParams:
             propagate_shared_error=bool(
                 params.get("propagate_shared_error", d.propagate_shared_error)
             ),
+            bound_likelihood_in_impute=bound_mode,
             outcome_conditioning=conditioning,
             smc_max_tries=int(params.get("smc_max_tries", d.smc_max_tries)),
             smc_batch=int(params.get("smc_batch", d.smc_batch)),

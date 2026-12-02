@@ -92,6 +92,21 @@ STATIC_DISCLOSURES: Final[tuple[str, ...]] = (
     "understates its losses; Diodorus 16.86 gives more than 1,000 Athenians killed and 2,000 "
     "captured, and the Thebans also lost heavily, so the figure is a lower bound of unknown "
     "size. Casualties do not enter the model or the ranking.",
+    "Thirteen troop figures stated as minimums ('at least', 'more than') and about a dozen "
+    "floors derived from incomplete arm lists each get their own excess above the floor. "
+    "The data say almost nothing about either excess (posterior contraction 0.20 or less), "
+    "so how far those sides sit above their floor is a prior choice. Refitting with hard "
+    "censoring at the floor instead left the top 50 unchanged and moved no top-10 general by "
+    "more than a tenth of their WAR sd.",
+    "One reconciled side, the Byzantine army at Ajnadayn (634), has an interval that lies "
+    "between its two source figures (10,000 and c. 20,000) without covering either.",
+    "The force-ratio coefficient is lower than in earlier fits (0.73 against 0.77) because "
+    "sides known only by a floor are now imputed from the floor itself rather than from "
+    "outcome-informed priors. Some credit for winning therefore moves from army size to "
+    "commander skill, and most top-50 generals rise slightly (median change +0.01 WAR, none "
+    "by more than 0.19 of their WAR sd).",
+    "Imputed troop numbers differ from observed ones within several eras, which is expected "
+    "when small, obscure battles are both smaller and less documented.",
     INTERVAL_METHOD_NOTE,
 )
 
@@ -465,6 +480,21 @@ def _fame_sentence(fame_bins: tuple[FameBin, ...]) -> str | None:
     )
 
 
+# How the impute run used a bound-only side's stated figure, by impute bound mode.
+_BOUND_TAIL_OFF = " like a side with no report, without using the bound."
+_BOUND_TAILS = {
+    "exgaussian": (
+        ", with the bound-only total following reconcile's soft-bound model (the stated "
+        "figure is a noisy report plus a one-sided excess)."
+    ),
+    "censored": (
+        ", with the bound-only total following a censored-normal likelihood (the stated "
+        "figure is a noisy report that can only fall on one side of the latent total, as in "
+        "reconcile's censored model), a sensitivity variant of the soft bound."
+    ),
+}
+
+
 def _troops(c: CoverageStats) -> str | None:
     if not c.troop_eras:
         return None
@@ -480,8 +510,8 @@ def _troops(c: CoverageStats) -> str | None:
     bound_text = (
         f" {_plural(bound, 'side')} {_verb(bound, 'has', 'have')} only an upper or lower bound "
         "('up to' or 'at least'); the model treats "
-        f"{_verb(bound, 'it', 'them')} as missing and imputes {_verb(bound, 'it', 'them')} like a "
-        "side with no report, without using the bound."
+        f"{_verb(bound, 'it', 'them')} as missing and imputes {_verb(bound, 'it', 'them')}"
+        f"{_BOUND_TAILS.get(c.bound_impute_mode or '', _BOUND_TAIL_OFF)}"
         if bound
         else ""
     )
@@ -499,6 +529,26 @@ def _troops(c: CoverageStats) -> str | None:
         f"report, and {imputed} {_verb(imputed, 'has', 'have')} no reported total and "
         f"{_verb(imputed, 'is', 'are')} imputed.{bound_text}{other_text} Sides without a "
         f"multi-source total ({weak_kinds}) by era: {by_era}."
+        f"{_DERIVED_SUM_RULE}{_dropped_text(c.dropped_troop_reports)}"
+    )
+
+
+# How a side with a component list and no stated total gets its figure.
+_DERIVED_SUM_RULE = (
+    " Where an infobox lists arms or contingents but no total, the extract stage sums them: "
+    "a list that names every part once counts as the whole force (a range when some parts "
+    "are ranges), and a partial list counts as a lower bound. A complete list is taken at "
+    "face value, so the infobox is assumed not to omit a contingent."
+)
+
+
+def _dropped_text(dropped: int | None) -> str:
+    """The sentence naming figures removed by hand, empty when there are none."""
+    if not dropped:
+        return ""
+    return (
+        f" {_plural(dropped, 'unsourced infobox figure')} {_verb(dropped, 'was', 'were')} "
+        "dropped by hand; a side left with no troop figure is imputed."
     )
 
 

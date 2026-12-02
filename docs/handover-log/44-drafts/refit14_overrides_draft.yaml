@@ -1,0 +1,47 @@
+# DRAFT for user sign-off (refit 14). Not merged into config/overrides.yaml.
+# Read-only against corpus3. Read directly: Wikipedia 'Battle of Buzakha', 'Battle of Ghamra', 'Battle of Dhu al-Qassah' (fetched 2026-11-29).
+# NOT read directly: al-Tabari vol. X, Akram (taken from the Dhu al-Qassah and Abraq article citations).
+# reviewed.by is PENDING-USER on every entry: the loader needs a non-empty value, replace it with your name and date when you accept.
+#
+# HIBAL MERGE (general 219 'Hibal ibn Khuwailid' + general 716 'Hibal'): NOT EXPRESSIBLE AS AN OVERRIDE.
+#   general_merge requires value to be a Wikidata Q-id (pipeline/overrides.py _qid; survivor must be fetchable as a human,
+#   pipeline/resolvers/overrides.py apply_merges). Neither row has a Q-id and a Wikidata search for the name (en and ar)
+#   returns nothing, so a merge entry would fail validation at load time. Options for the user:
+#     (a) a small code change letting general_merge value be a corpus-local canonical name (survivor 219) - a worker task;
+#     (b) accept the split and rely on the attribution entries below, which already shrink Hibal to a minor share;
+#     (c) a one-off DB-level relink after resolve (not idempotent, not recommended).
+#   If (a) is built, the entry would be:
+#   - id: ov-0754
+#     kind: general_merge
+#     target: {general: "Hibal"}
+#     value: <corpus-local survivor 'Hibal ibn Khuwailid'>   # NOT valid today
+#     source: "Wikipedia, 'Battle of Dhu al-Qassah' (Hibal ibn Khuwailid, Tulayha's brother, led the rebel contingent from Samira); 'Battle of Buzakha' and 'Battle of Ghamra' infoboxes list 'Hibal' unlinked among Tulayha's commanders"
+#     note: "One man. Tabari (vol. X p. 75) has him killed at Dhu al-Qassah; Akram has him surviving."
+#
+# Effect of merging, for the record: 219 has n_battles 2 (Zhu Qissa 1.0, Abraq 0.10), 716 has n_battles 1 (run 2720/1960
+# ranks, war_per_battle -0.026 and +0.006). Merged he has 4 battles but, with the entries below, total weight about 1.35.
+# Not headline-eligible on any reading: sole substantive command is Zhu Qissa (a defeat), and Tabari says he was dead
+# before Abraq, Buzakha and Ghamra.
+version: 1
+entries:
+  - id: ov-0754
+    kind: attribution
+    target: {battle: Battle_of_Buzakha-89f63396e8, side: Pagan Arab tribes}
+    value:
+      - {general: Q1656017, role: field_commander, rank: 0, weight: 0.45}
+      - {general: Q20396035, role: field_commander, rank: 0, weight: 0.45}
+      - {general: Hibal, role: subordinate, rank: 1, weight: 0.10}
+    source: "Wikipedia, 'Battle of Buzakha' (infobox lists Tulayha, Hibal, Uyayna ibn Hisn; text: army 'commanded by one Uyaina, who also personally commanded the elite 700 Bani Hazari unit in the centre', Tulayha 'took up a position somewhere to the rear of his centre'; the article says nothing else about Hibal); Wikipedia, 'Battle of Dhu al-Qassah' (Tabari vol. X p. 75: Hibal killed there in July 632, Akram: survived). Tabari and Akram not read directly"
+    note: "Currently Tulayha 0.70 and Hibal and Uyayna 0.15 each, Hibal as subordinate of a field commander. Hibal's only support is an unlinked infobox name; the earliest source has him dead two months earlier, and the article text gives the army command to Uyayna with Tulayha as paramount leader. Uyayna and Tulayha therefore share the weight, Hibal cannot be removed (the matcher needs exactly the stored set) so he gets the ov-0752 floor of 0.10. Confidence: medium that Hibal should be near zero here; low on the 0.45/0.45 split (Tulayha was the prophetic leader and his tactical role is thin in the text)."
+    reviewed: {by: PENDING-USER, "on": 2026-11-29}
+
+  - id: ov-0755
+    kind: attribution
+    target: {battle: Battle_of_Ghamra-88094e15f7, side: Pagan Arab tribes}
+    value:
+      - {general: Q1656017, role: field_commander, rank: 0, weight: 0.45}
+      - {general: Q20396035, role: field_commander, rank: 0, weight: 0.45}
+      - {general: Hibal, role: subordinate, rank: 1, weight: 0.10}
+    source: "Wikipedia, 'Battle of Ghamra' (infobox 'Tulayha, Hibal, Uyaina (POW)'; the article says nothing further about Hibal; the rebels are 'the remaining army of Buzakha'); Wikipedia, 'Battle of Dhu al-Qassah' (Tabari: Hibal killed there). Tabari not read directly"
+    note: "Currently all three share 0.3333 with role unknown (a default split, no evidence about roles). Hibal's presence rests on the infobox alone and conflicts with Tabari; same treatment as ov-0754. Confidence: medium on lowering Hibal, low on the rest of the split; Uyayna is the one named as captured so he is plausibly leading the remnant, which would argue for a higher weight for him than Tulayha, but the article does not say."
+    reviewed: {by: PENDING-USER, "on": 2026-11-29}

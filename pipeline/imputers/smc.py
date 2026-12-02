@@ -36,11 +36,13 @@ import numpy as np
 import structlog
 from scipy.linalg import solve_triangular
 
+from pipeline.imputers.bounds import condition_on_bounds, excess_inverse_means
 from pipeline.imputers.conditional import (
     SMC_ACCEPT_STREAM,
     SMC_THETA_STREAM,
     PosteriorSamples,
     RoundContext,
+    bound_z,
     select_theta_indices,
 )
 from pipeline.imputers.design import BattleBlock, ImputeDesign
@@ -424,15 +426,21 @@ def _random_effects(
     static: _RandomStatic,
     f: np.ndarray,
     rng: np.random.Generator,
+    *,
+    integrate_unseen: bool = False,
 ) -> np.ndarray | float:
     """Per-candidate random effect of each side: the draw's effect, or a fresh prior draw.
 
     A level the covariate fit never saw has no posterior; each candidate draws it
-    from ``N(0, tau_f^2)``, shared by the battle's sides with that level.
+    from ``N(0, tau_f^2)``, shared by the battle's sides with that level. With
+    ``integrate_unseen`` the effect is left at zero instead and the caller adds
+    ``tau_f^2`` to the battle's prior covariance (a bound battle).
     """
     if samples is None or tau is None:
         return 0.0
     effect = samples[f[:, None], static.seen_index[None, :]]
+    if integrate_unseen:
+        return np.asarray(np.where(static.unseen[None, :], 0.0, effect))
     if static.n_unseen:
         fresh = tau[f][:, None] * rng.standard_normal((len(f), static.n_unseen))
         effect = np.where(static.unseen[None, :], fresh[:, static.unseen_slot], effect)
@@ -492,6 +500,17 @@ def marginal_proposer(
         "beta_type": post.beta_type,
         "beta_def": post.beta_def,
     }
+    # A bound battle integrates its unseen effects and conditions on its bounds
+    # (see pipeline.imputers.bounds); every other battle takes the plain path, with
+    # its random-number use unchanged.
+    bound_rows = block.bounds
+    round_bound = ctx.bound
+    bounded = bound_rows is not None and round_bound is not None
+    if bound_rows is not None and round_bound is not None:
+        bound_z_row = bound_z(block, ctx.theta_shift)
+        inv_nu = excess_inverse_means(bound_rows, round_bound.nu)
+    same_polity = _same_unseen(static.polity)
+    same_commander = _same_unseen(static.commander)
 
     def propose(m: int) -> np.ndarray:
         f = rng.integers(0, n_total, size=m)
@@ -500,27 +519,56 @@ def marginal_proposer(
             samples = categorical[name]
             if samples is not None:
                 mu = mu + samples[f[:, None], index[None, :]]
-        mu = mu + _random_effects(post.v_polity, post.tau_p, static.polity, f, rng)
-        mu = mu + _random_effects(post.c_cmd, post.tau_c, static.commander, f, rng)
+        mu = mu + _random_effects(
+            post.v_polity, post.tau_p, static.polity, f, rng, integrate_unseen=bounded
+        )
+        mu = mu + _random_effects(
+            post.c_cmd, post.tau_c, static.commander, f, rng, integrate_unseen=bounded
+        )
         if era_shift is not None:
             mu = mu + era_shift[None, :]
         sigma_sq = (post.sigma[f] ** 2)[:, None, None]
         tau_sq = (post.tau_b[f] ** 2)[:, None, None]
-        # Sherman-Morrison inverse of sigma^2 I + tau^2 J, as battle_posterior has it.
-        prior_precision = (eye - tau_sq / (sigma_sq + n * tau_sq)) / sigma_sq
+        if bounded:
+            cov = sigma_sq * eye + tau_sq + _unseen_variance(post.tau_p, f, same_polity)
+            cov = cov + _unseen_variance(post.tau_c, f, same_commander)
+            prior_precision = np.linalg.inv(cov)
+        else:
+            # Sherman-Morrison inverse of sigma^2 I + tau^2 J, as battle_posterior has it.
+            prior_precision = (eye - tau_sq / (sigma_sq + n * tau_sq)) / sigma_sq
         precision = prior_precision
         rhs = np.einsum("mij,mj->mi", prior_precision, mu)
         if len(static.obs_local):
             precision = prior_precision.copy()
             precision[:, static.obs_grid[0], static.obs_grid[1]] += block.precision
             rhs[:, static.obs_local] += block.precision @ m_lik
-        chol = np.linalg.cholesky(precision)
         mean = np.linalg.solve(precision, rhs[..., None])[..., 0]
+        if bound_rows is not None and round_bound is not None:
+            mean, precision, _, counts = condition_on_bounds(
+                mean, precision, bound_rows, bound_z_row, inv_nu, rng
+            )
+            if round_bound.diagnostics is not None:
+                round_bound.diagnostics.record_sampler(tuple(bound_rows.side_ids), counts)
+        chol = np.linalg.cholesky(precision)
         z = rng.standard_normal((m, n, 1))
         noise = np.linalg.solve(chol.transpose(0, 2, 1), z)[..., 0]
         return np.asarray(mean + noise + shift[None, :])
 
     return propose
+
+
+def _same_unseen(static: _RandomStatic) -> np.ndarray:
+    """``(n, n)`` indicator: both sides carry the same level the covariate fit never saw."""
+    unseen = static.unseen
+    same = static.unseen_slot[:, None] == static.unseen_slot[None, :]
+    return np.asarray(same & unseen[:, None] & unseen[None, :], dtype=float)
+
+
+def _unseen_variance(tau: np.ndarray | None, f: np.ndarray, same: np.ndarray) -> np.ndarray | float:
+    """Per-candidate covariance an unseen block adds: ``tau_f^2`` on sides sharing a level."""
+    if tau is None:
+        return 0.0
+    return np.asarray((tau[f] ** 2)[:, None, None] * same[None])
 
 
 @dataclass(frozen=True)

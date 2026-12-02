@@ -2,7 +2,8 @@
 Apply the extract stage's manual overrides to the merged battle records.
 
 ``config/overrides.yaml`` entries of kind ``outcome``, ``battle_date``,
-``side_polity``, ``battle_split`` and ``troop_strength`` are applied to the in-memory
+``side_polity``, ``battle_split``, ``troop_report_drop`` and ``troop_strength`` are
+applied to the in-memory
 :class:`BattleExtraction` list after extraction and before anything is written, so
 ``data/processed/*.jsonl`` (which resolve reads) and the database both carry the
 correction. The stage
@@ -36,7 +37,14 @@ from typing import Final
 import structlog
 
 from pipeline.extractors.dates import astronomical_year, parse_date_text
-from pipeline.extractors.records import BattleExtraction, Provenance, SideExtraction, TroopReport
+from pipeline.extractors.derived_sum import DERIVED_ORIGIN
+from pipeline.extractors.records import (
+    BattleExtraction,
+    MissingField,
+    Provenance,
+    SideExtraction,
+    TroopReport,
+)
 from pipeline.extractors.split import SplitPart, child_slug
 from pipeline.extractors.store import OVERRIDE_SOURCE_PREFIX
 from pipeline.overrides import OverrideEntry, OverrideReport
@@ -276,10 +284,113 @@ def _apply_troop_strength(entry: OverrideEntry, battle: BattleExtraction) -> str
     return None
 
 
+# Mirrors pipeline.reconcilers.load: a total counts; so does a lone personnel
+# arm (_PROMOTABLE_BRANCHES) when it is the side's only branch and no ``other``
+# row blocks the promotion. Equipment and naval rows never are an estimate.
+_ARM_BRANCHES: Final[frozenset[str]] = frozenset({"infantry", "cavalry", "irregular"})
+_MIN_ESTIMATE: Final[float] = 100.0
+
+
+def _has_troop_estimate(side: SideExtraction) -> bool:
+    """Whether reconcile could read a force estimate from the side's remaining rows.
+
+    Args:
+        side: The side after a drop.
+
+    Returns:
+        True when a plausible-size, non-population total row remains, or the
+        side's live rows name exactly one promotable arm and no ``other``
+        branch. An equipment-only or tiny leftover is not an estimate, so the
+        side's gap must come back.
+    """
+    live = [r for r in side.troop_reports if r.reported_value > 0 and r.scope != "population"]
+    if any(r.branch == "total" and r.reported_value >= _MIN_ESTIMATE for r in live):
+        return True
+    if any(r.branch == "other" for r in live):
+        return False
+    arms = [r for r in live if r.branch in _ARM_BRANCHES]
+    return len({r.branch for r in arms}) == 1 and any(
+        r.reported_value >= _MIN_ESTIMATE for r in arms
+    )
+
+
+def _is_derived_component(report: TroopReport, side: SideExtraction) -> bool:
+    """Whether a derived total on the side was summed from this report.
+
+    Args:
+        report: A non-derived troop report of the side.
+        side: The side holding it.
+
+    Returns:
+        True when a derived row from the same source quotes the report's
+        context or its figure, so removing the report would leave a stale sum.
+    """
+    figure = f"{report.reported_value:,.0f}"
+    return any(
+        derived.page_or_section == DERIVED_ORIGIN
+        and derived.provenance == report.provenance
+        and (
+            report.extracted_context in derived.extracted_context
+            or figure in derived.extracted_context
+        )
+        for derived in side.troop_reports
+    )
+
+
+def _apply_troop_report_drop(entry: OverrideEntry, battle: BattleExtraction) -> str | None:
+    """Remove one extracted troop report from a side, leaving the rest alone.
+
+    The report is matched by its extracted context (casefolded, exact) among
+    the side's non-derived rows of any branch. Exactly one row must match, and
+    it must not be a component of a derived total. A side left without a
+    troop estimate (no total or promotable-arm row of plausible size) gets its
+    ``troop_total`` gap back, the inverse of :func:`_apply_troop_strength`.
+
+    Returns:
+        An unmatched reason, or None when applied.
+    """
+    sides = _sides_by_label(battle).get(_norm(entry.target["side"]))
+    if sides is None:
+        known = sorted(s.label for s in battle.sides)
+        return f"side {entry.target['side']!r} not found in battle (sides: {known})"
+    wanted = _norm(entry.target["report"])
+    matches = [
+        (side, report)
+        for side in sides
+        for report in side.troop_reports
+        if report.page_or_section != DERIVED_ORIGIN and _norm(report.extracted_context) == wanted
+    ]
+    if len(matches) != 1:
+        return (
+            f"report {entry.target['report']!r} matched {len(matches)} troop rows "
+            f"on side {entry.target['side']!r}; exactly one is required"
+        )
+    side, report = matches[0]
+    if _is_derived_component(report, side):
+        return (
+            f"report {entry.target['report']!r} is a component of the side's derived total; "
+            "dropping it would leave a stale sum"
+        )
+    side.troop_reports = [r for r in side.troop_reports if r is not report]
+    battle.notes.append(
+        f"{_NOTE_PREFIX}{entry.id} dropped troop report {report.extracted_context!r} "
+        f"({report.reported_value:,.0f}) from side {side.label!r}"
+    )
+    if not _has_troop_estimate(side) and not any(
+        m.field_name == _TROOP_GAP_FIELD
+        and m.side_label is not None
+        and _norm(m.side_label) == _norm(side.label)
+        for m in battle.missing
+    ):
+        battle.missing.append(MissingField(field_name=_TROOP_GAP_FIELD, side_label=side.label))
+    return None
+
+
 _APPLIERS: Final[dict[str, Callable[[OverrideEntry, BattleExtraction], str | None]]] = {
     "outcome": _apply_outcome,
     "battle_date": _apply_battle_date,
     "side_polity": _apply_side_polity,
+    "troop_report_drop": _apply_troop_report_drop,
     "troop_strength": _apply_troop_strength,
 }
 
@@ -320,7 +431,9 @@ def apply_extract_overrides(
         by_slug.setdefault(_norm(battle.slug), battle)
 
     outcome_entries: dict[str, OverrideEntry] = {}
-    for entry in entries:
+    # A drop runs before any troop_strength entry, so it can never match the
+    # manual row a curated figure adds. The sort is stable: file order is kept.
+    for entry in sorted(entries, key=lambda e: e.kind != "troop_report_drop"):
         if entry.kind == "battle_split":
             reason = _check_split(entry, by_slug)
             if reason is not None:

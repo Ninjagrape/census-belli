@@ -16,12 +16,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from pipeline.imputers.priors import OUTCOME_CONDITIONING, ImputePriors, era_of_year
-from pipeline.imputers.records import UNKNOWN, BattleLikelihood, SideRow
+from pipeline.imputers.records import UNKNOWN, BattleLikelihood, BoundModel, BoundRows, SideRow
 
 __all__ = [
     "BattleBlock",
@@ -87,6 +87,11 @@ class BattleBlock:
         precision: Likelihood precision for those sides.
         shift_loading: ``(k, p)`` loading of ``m_lik`` on the shared reconcile
             parameters, or None.
+        bounds: Bound rows on the battle's sides without a point row, or None.
+            Kept apart from ``m_lik``/``precision``/``obs_local`` and out of the
+            covariate model's fit (:class:`ObservedGroup`): the fit sees only
+            point-observed sides, so its MvNormal is documented as fitted
+            without the bounds.
     """
 
     battle_id: int
@@ -95,6 +100,7 @@ class BattleBlock:
     m_lik: np.ndarray
     precision: np.ndarray
     shift_loading: np.ndarray | None = None
+    bounds: BoundRows | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +144,8 @@ class ImputeDesign:
         outcome_conditioning: ``'covariate'`` (outcome is a covariate of the
             imputation model, ``beta_out``) or ``'substantive'`` (it is not; the
             outcome model enters through the acceptance step instead).
+        bound: The excess model for bound rows, or None when no battle carries
+            bounds (mode ``off``, or a file without them).
     """
 
     side_ids: np.ndarray
@@ -157,6 +165,27 @@ class ImputeDesign:
     mnar: np.ndarray
     hyper: dict[str, float]
     outcome_conditioning: str = "covariate"
+    bound: BoundModel | None = None
+
+    @property
+    def bound_side_mask(self) -> np.ndarray:
+        """Boolean per row: whether the side carries a bound row."""
+        mask = np.zeros(self.n_sides, dtype=bool)
+        for battle in self.battles:
+            if battle.bounds is not None and battle.bounds.local is not None:
+                mask[battle.rows[battle.bounds.local]] = True
+        return mask
+
+    @property
+    def mnar_shift_rows(self) -> np.ndarray:
+        """Boolean per row: imputed MNAR sides the MNAR delta moves.
+
+        Bound-conditioned sides are excluded: the bound already says where the
+        total lies, and shifting the draw after (or before acceptance) would
+        push it across the stated figure. Documented in ``agents/impute.yaml``.
+        """
+        shifted: np.ndarray = self.mnar & ~self.bound_side_mask
+        return shifted
 
     @property
     def outcome_active(self) -> bool:
@@ -242,6 +271,7 @@ def build_design(
     likelihoods: Sequence[BattleLikelihood],
     priors: ImputePriors,
     outcome_conditioning: str = "covariate",
+    bound: BoundModel | None = None,
 ) -> ImputeDesign:
     """Align the sides, covariates and likelihoods into model arrays.
 
@@ -251,13 +281,15 @@ def build_design(
         priors: Era bins and hyperparameter scales.
         outcome_conditioning: ``'covariate'`` or ``'substantive'``; see
             :class:`ImputeDesign`.
+        bound: The excess model when likelihoods carry bound rows, else None.
 
     Returns:
         The design.
 
     Raises:
-        ValueError: If a likelihood names a side that is not in ``sides``, or
-            ``outcome_conditioning`` is not one of the two spellings.
+        ValueError: If a likelihood names a side (observed or bounded) that is
+            not in ``sides``, or ``outcome_conditioning`` is not one of the two
+            spellings.
     """
     if outcome_conditioning not in OUTCOME_CONDITIONING:
         raise ValueError(
@@ -299,8 +331,22 @@ def build_design(
         for j in obs_local:
             flat_pos[int(rows[j])] = len(flat_rows)
             flat_rows.append(int(rows[j]))
+        bounds = lik.bounds
+        if bounds is not None:
+            missing = [sid for sid in bounds.side_ids if sid not in local]
+            if missing:
+                raise ValueError(f"battle {battle_id}: bound rows name sides {missing} not in it")
+            bounds = replace(bounds, local=np.array([local[s] for s in bounds.side_ids], dtype=int))
         battles.append(
-            BattleBlock(battle_id, rows, obs_local, lik.m_lik, lik.precision, lik.shift_loading)
+            BattleBlock(
+                battle_id,
+                rows,
+                obs_local,
+                lik.m_lik,
+                lik.precision,
+                lik.shift_loading,
+                bounds,
+            )
         )
 
     grouped: dict[int, list[BattleBlock]] = defaultdict(list)
@@ -347,4 +393,5 @@ def build_design(
         mnar=np.array([s.mnar for s in sides], dtype=bool),
         hyper=dict(hyper),
         outcome_conditioning=outcome_conditioning,
+        bound=bound,
     )

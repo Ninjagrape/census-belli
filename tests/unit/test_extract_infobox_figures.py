@@ -119,7 +119,7 @@ def test_bare_figures_after_the_first_line_are_components() -> None:
     assert others == [3_000.0, 6_000.0, 11_000.0, 17_000.0, 31_000.0, 50_000.0, 68_000.0]
 
 
-def test_a_side_without_a_total_gets_one_derived_lower_bound_from_its_arms() -> None:
+def test_a_side_without_a_total_gets_one_derived_closed_sum_from_its_arms() -> None:
     reports = _reports(
         _html(
             sides=("Macedon", "Athens"),
@@ -131,8 +131,8 @@ def test_a_side_without_a_total_gets_one_derived_lower_bound_from_its_arms() -> 
     derived = [r for r in macedon if r.branch == "total"]
     assert len(derived) == 1
     assert derived[0].reported_value == 32_000.0
-    assert derived[0].is_lower_bound
-    assert derived[0].extracted_context.startswith("derived")
+    assert not derived[0].is_lower_bound
+    assert derived[0].extracted_context.startswith("derived: closed sum of 2")
     assert derived[0].page_or_section == "infobox:derived_total"
 
 

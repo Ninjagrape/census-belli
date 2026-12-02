@@ -16,17 +16,29 @@ overimputation. Treating an observed side's noisy reconcile estimate as exact
 puts its measurement error into the downstream force ratio as if it were
 signal, and a regression of outcome on that ratio is attenuated. Drawing the
 latent value given the observation spreads that error the way the data do.
+
+Bound rows ("at least X" / "up to X") on sides without a point report enter the
+same draw through :mod:`pipeline.imputers.bounds`: the battle's excess vector is
+drawn from its exact truncated posterior, and each bound becomes a Gaussian
+pseudo-observation. A side's unseen polity or commander effect is integrated into
+the battle's prior covariance for those battles, not fixed at a prior draw.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.linalg import cho_solve, solve_triangular
 
+from pipeline.imputers.bounds import (
+    BoundDiagnostics,
+    BoundRound,
+    condition_on_bounds,
+    excess_inverse_means,
+)
 from pipeline.imputers.design import BattleBlock, ImputeDesign, RandomBlock
 from pipeline.imputers.likelihood import SharedError
 from pipeline.imputers.model import is_random_active
@@ -58,12 +70,18 @@ __all__ = [
     "conditional_draw",
     "covariate_draws",
     "draw_rounds",
+    "bound_battle_posterior",
+    "bound_prior_precision",
+    "bound_z",
     "era_loading_table",
     "extract_posterior",
+    "record_bound_values",
     "round_context",
     "select_draw_indices",
     "select_theta_indices",
     "side_means",
+    "side_means_with_unseen",
+    "unseen_covariance",
 ]
 
 
@@ -101,6 +119,8 @@ class RoundSet:
         smc_stats: Acceptance counters when the outcome model conditioned the
             draws, else None.
         smc_theta_index: The outcome-model posterior draw each round used, or None.
+        bound_summary: Report-only diagnostics of the bound conditioning (wrong-side
+            share, median excess, fallbacks), or None when no battle has bounds.
     """
 
     values: np.ndarray
@@ -109,6 +129,7 @@ class RoundSet:
     theta_index: tuple[int, ...] | None = None
     smc_stats: SmcStats | None = None
     smc_theta_index: tuple[int, ...] | None = None
+    bound_summary: dict[str, Any] | None = field(default=None)
 
 
 def _pooled(idata: az.InferenceData, name: str) -> np.ndarray:
@@ -263,7 +284,7 @@ def _random_effect(
     tau: float,
     flat: int,
     rng: np.random.Generator,
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray]:
     """Per-side effect from a random block, with prior draws for unseen levels.
 
     Args:
@@ -274,20 +295,56 @@ def _random_effect(
         rng: Source for prior draws.
 
     Returns:
-        A vector of length ``n_sides``; zeros when the block is inactive.
+        ``(effect, fresh_part)``: each a vector of length ``n_sides`` (zeros when
+        the block is inactive). ``fresh_part`` is the share of ``effect`` that is
+        a prior draw of an unseen level, for the battles that integrate it out.
     """
     if draws is None:
-        return np.zeros(len(block.index))
+        zeros = np.zeros(len(block.index))
+        return zeros, zeros
     # One fresh draw per level, shared by every side with that level, so two
     # missing sides of the same unseen commander get the same effect.
     fresh = tau * rng.standard_normal(len(block.levels))
     sampled_effect = draws[flat]
+    unseen = block.index < 0
     effect: np.ndarray = np.where(
-        block.index >= 0,
+        ~unseen,
         sampled_effect[np.maximum(block.index, 0)],
         fresh[block.full_index],
     )
-    return effect
+    return effect, np.where(unseen, fresh[block.full_index], 0.0)
+
+
+def side_means_with_unseen(
+    post: PosteriorSamples, flat: int, design: ImputeDesign, rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray]:
+    """:func:`side_means`, also returning the fresh unseen-level effect inside it.
+
+    Args:
+        post: Pooled posterior samples.
+        flat: Pooled draw index.
+        design: The design.
+        rng: Source for prior draws of unseen random-effect levels.
+
+    Returns:
+        ``(means, unseen)``, each ``(n_sides,)``; ``unseen`` is the part of
+        ``means`` that is a prior draw of a level no observed side carries.
+    """
+    mean: np.ndarray = post.a_era[flat][design.era_index].copy()
+    for samples, block in (
+        (post.beta_out, design.outcome),
+        (post.beta_type, design.battle_type),
+        (post.beta_def, design.defender),
+    ):
+        if samples is not None:
+            mean += samples[flat][block.index]
+    tau_p = 0.0 if post.tau_p is None else float(post.tau_p[flat])
+    tau_c = 0.0 if post.tau_c is None else float(post.tau_c[flat])
+    polity, polity_fresh = _random_effect(design.polity, post.v_polity, tau_p, flat, rng)
+    commander, commander_fresh = _random_effect(design.commander, post.c_cmd, tau_c, flat, rng)
+    mean += polity
+    mean += commander
+    return mean, polity_fresh + commander_fresh
 
 
 def side_means(
@@ -304,19 +361,7 @@ def side_means(
     Returns:
         ``(n_sides,)`` means of ``y_s`` before the battle effect and noise.
     """
-    mean: np.ndarray = post.a_era[flat][design.era_index].copy()
-    for samples, block in (
-        (post.beta_out, design.outcome),
-        (post.beta_type, design.battle_type),
-        (post.beta_def, design.defender),
-    ):
-        if samples is not None:
-            mean += samples[flat][block.index]
-    tau_p = 0.0 if post.tau_p is None else float(post.tau_p[flat])
-    tau_c = 0.0 if post.tau_c is None else float(post.tau_c[flat])
-    mean += _random_effect(design.polity, post.v_polity, tau_p, flat, rng)
-    mean += _random_effect(design.commander, post.c_cmd, tau_c, flat, rng)
-    return mean
+    return side_means_with_unseen(post, flat, design, rng)[0]
 
 
 def battle_posterior(
@@ -362,6 +407,119 @@ def battle_posterior(
     return np.asarray(mean), np.asarray(chol)
 
 
+def unseen_covariance(block: RandomBlock, rows: np.ndarray, tau: float) -> np.ndarray:
+    """Prior covariance an unseen random-effect level adds to a battle's sides.
+
+    Sides of one unseen level share a draw, so they covary by ``tau^2``; a side
+    whose level some observed side carries has a sampled effect and adds none.
+
+    Args:
+        block: The polity or commander block.
+        rows: The battle's rows in the all-sides arrays.
+        tau: This draw's scale (0 when the block is inactive).
+
+    Returns:
+        ``(n, n)``.
+    """
+    unseen = block.index[rows] < 0
+    level = block.full_index[rows]
+    same = (level[:, None] == level[None, :]) & unseen[:, None] & unseen[None, :]
+    return np.asarray(tau**2 * same)
+
+
+def bound_prior_precision(
+    design: ImputeDesign, battle: BattleBlock, tau_b: float, sigma: float, bound: BoundRound
+) -> np.ndarray:
+    """A bound battle's prior precision with unseen effects integrated out.
+
+    The shared covariance ``sigma^2 I + tau_b^2 J`` gains the unseen polity and
+    commander variance, so a floor is not judged against a prior mean that already
+    carries one arbitrary draw of that effect.
+
+    Args:
+        design: The design (levels of each side).
+        battle: The battle.
+        tau_b: Between-battle sd in this draw.
+        sigma: Within-battle sd in this draw.
+        bound: The round's bound context (``tau_p``, ``tau_c``).
+
+    Returns:
+        ``(n, n)`` precision.
+    """
+    n = len(battle.rows)
+    cov = (
+        sigma**2 * np.eye(n)
+        + tau_b**2 * np.ones((n, n))
+        + unseen_covariance(design.polity, battle.rows, bound.tau_p)
+        + unseen_covariance(design.commander, battle.rows, bound.tau_c)
+    )
+    return np.asarray(np.linalg.inv(cov))
+
+
+def bound_z(battle: BattleBlock, theta_shift: np.ndarray | None) -> np.ndarray:
+    """A battle's bound-row ``z`` (``log X - c``) with this round's reconcile shift."""
+    assert battle.bounds is not None
+    z = battle.bounds.z
+    if theta_shift is not None and battle.bounds.z_loading is not None:
+        z = z + battle.bounds.z_loading @ theta_shift
+    return np.asarray(z)
+
+
+def bound_battle_posterior(
+    design: ImputeDesign,
+    battle: BattleBlock,
+    means: np.ndarray,
+    tau_b: float,
+    sigma: float,
+    theta_shift: np.ndarray | None,
+    bound: BoundRound,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray]:
+    """:func:`battle_posterior` for a battle with bound rows.
+
+    Combines the prior (unseen effects integrated) and the point likelihood,
+    draws the bound rows' excess from its exact truncated posterior, and returns
+    the conditional Gaussian given the pseudo-observations.
+
+    Args:
+        design: The design.
+        battle: A battle whose ``bounds`` is set.
+        means: Per-side covariate means (including fresh unseen draws, removed here).
+        tau_b: Between-battle sd in this draw.
+        sigma: Within-battle sd in this draw.
+        theta_shift: This round's centred shared reconcile parameters, or None.
+        bound: The round's bound context.
+        rng: Random generator (the excess draw uses it).
+
+    Returns:
+        ``(mean, chol)`` as in :func:`battle_posterior`.
+    """
+    assert battle.bounds is not None
+    mu = means[battle.rows] - bound.unseen[battle.rows]
+    precision = bound_prior_precision(design, battle, tau_b, sigma, bound)
+    rhs = precision @ mu
+    if len(battle.obs_local):
+        ix = battle.obs_local
+        m_lik = battle.m_lik
+        if theta_shift is not None and battle.shift_loading is not None:
+            m_lik = m_lik + battle.shift_loading @ theta_shift
+        precision[np.ix_(ix, ix)] += battle.precision
+        rhs[ix] += battle.precision @ m_lik
+    mean = np.linalg.solve(precision, rhs)
+    mean_post, precision_post, e, counts = condition_on_bounds(
+        mean[None],
+        precision[None],
+        battle.bounds,
+        bound_z(battle, theta_shift),
+        excess_inverse_means(battle.bounds, bound.nu),
+        rng,
+    )
+    if bound.diagnostics is not None:
+        bound.diagnostics.record_sampler(tuple(battle.bounds.side_ids), counts)
+        bound.diagnostics.record_excess(battle.bounds.direction, e, battle.bounds.kind_labels)
+    return mean_post[0], np.linalg.cholesky(precision_post[0])
+
+
 def conditional_draw(
     design: ImputeDesign,
     means: np.ndarray,
@@ -369,6 +527,7 @@ def conditional_draw(
     sigma: float,
     rng: np.random.Generator,
     theta_shift: np.ndarray | None = None,
+    bound: BoundRound | None = None,
 ) -> np.ndarray:
     """Draw every side's latent log troops given the likelihood, per battle.
 
@@ -381,13 +540,21 @@ def conditional_draw(
         theta_shift: This round's centred shared reconcile parameters, ``(p,)``.
             Every battle's likelihood mean moves by its loading times this, so
             battles in one round share the same reconcile error.
+        bound: This round's bound context. With it, a battle with bound rows is
+            drawn through :func:`bound_battle_posterior`; without it (mode
+            ``off``, or a design with no bounds) every battle is drawn as before.
 
     Returns:
         ``(n_sides,)`` latent log troop counts.
     """
     out = np.empty(design.n_sides)
     for battle in design.battles:
-        mean, chol = battle_posterior(battle, means, tau_b, sigma, theta_shift)
+        if bound is not None and battle.bounds is not None:
+            mean, chol = bound_battle_posterior(
+                design, battle, means, tau_b, sigma, theta_shift, bound, rng
+            )
+        else:
+            mean, chol = battle_posterior(battle, means, tau_b, sigma, theta_shift)
         noise = solve_triangular(chol.T, rng.standard_normal(len(mean)), lower=False)
         out[battle.rows] = mean + noise
     return out
@@ -428,6 +595,7 @@ class RoundContext:
         era_shift: Per side, the theta shift already added to ``means`` (era
             loading times theta), or None. Outcome-conditioned proposals that
             average over posterior draws add it to their own means.
+        bound: The round's bound context, or None when no battle has bounds.
     """
 
     means: np.ndarray
@@ -435,6 +603,7 @@ class RoundContext:
     sigma: float
     theta_shift: np.ndarray | None
     era_shift: np.ndarray | None = None
+    bound: BoundRound | None = None
 
 
 def round_context(
@@ -444,6 +613,8 @@ def round_context(
     rng: np.random.Generator,
     theta_shift: np.ndarray | None,
     era_table: np.ndarray | None,
+    theta_row: int | None = None,
+    diagnostics: BoundDiagnostics | None = None,
 ) -> RoundContext:
     """Assemble one round's means and scales from a posterior draw.
 
@@ -457,11 +628,14 @@ def round_context(
         rng: The round's generator.
         theta_shift: This round's centred shared reconcile parameters, or None.
         era_table: From :func:`era_loading_table`, or None.
+        theta_row: The reconcile draw this round took its shared parameters from,
+            which also picks its bound excess means; None takes their posterior mean.
+        diagnostics: Collector for the bound conditioning's report, or None.
 
     Returns:
         The context.
     """
-    means = side_means(post, flat, design, rng)
+    means, unseen = side_means_with_unseen(post, flat, design, rng)
     era_shift = None
     if theta_shift is not None and era_table is not None:
         # Every side, not only the unobserved: an observed side's likelihood
@@ -469,9 +643,38 @@ def round_context(
         # the prior-coupled difference to an imputed neighbour from moving.
         era_shift = era_table[design.era_index] @ theta_shift
         means = means + era_shift
+    bound = None
+    if design.bound is not None and any(b.bounds is not None for b in design.battles):
+        bound = BoundRound(
+            nu=design.bound.pick(theta_row),
+            unseen=unseen,
+            tau_p=0.0 if post.tau_p is None else float(post.tau_p[flat]),
+            tau_c=0.0 if post.tau_c is None else float(post.tau_c[flat]),
+            diagnostics=diagnostics,
+        )
     return RoundContext(
-        means, float(post.tau_b[flat]), float(post.sigma[flat]), theta_shift, era_shift
+        means, float(post.tau_b[flat]), float(post.sigma[flat]), theta_shift, era_shift, bound
     )
+
+
+def record_bound_values(design: ImputeDesign, values: np.ndarray, ctx: RoundContext) -> None:
+    """Add one finished round's bound-row draws to the diagnostics collector.
+
+    Args:
+        design: The design.
+        values: The round's ``(n_sides,)`` draw, outcome acceptance applied.
+        ctx: The round's context; its ``bound`` carries the collector.
+    """
+    bound = ctx.bound
+    if bound is None or bound.diagnostics is None:
+        return
+    for battle in design.battles:
+        if battle.bounds is None or battle.bounds.local is None:
+            continue
+        y = values[battle.rows[battle.bounds.local]]
+        bound.diagnostics.record_values(
+            battle.bounds, y, bound_z(battle, ctx.theta_shift), bound.nu
+        )
 
 
 def covariate_draws(
@@ -514,9 +717,21 @@ def covariate_draws(
     for k, flat in enumerate(indices):
         rng = np.random.default_rng([seed, COVARIATE_STREAM, k])
         theta_shift = None if shared is None else shared.theta_centered[theta_index[k]]
-        ctx = round_context(design, post, flat, rng, theta_shift, era_table)
-        out[k] = conditional_draw(design, ctx.means, ctx.tau_b, ctx.sigma, rng, ctx.theta_shift)
-    return apply_mnar_delta(out, ~design.is_observed, design.mnar, mnar_delta)
+        ctx = round_context(
+            design,
+            post,
+            flat,
+            rng,
+            theta_shift,
+            era_table,
+            None if shared is None else theta_index[k],
+        )
+        # The bound path is used here too, so the outcome fit's x_diff prior is the
+        # distribution the rounds' proposals draw from.
+        out[k] = conditional_draw(
+            design, ctx.means, ctx.tau_b, ctx.sigma, rng, ctx.theta_shift, ctx.bound
+        )
+    return apply_mnar_delta(out, ~design.is_observed, design.mnar_shift_rows, mnar_delta)
 
 
 def draw_rounds(
@@ -560,20 +775,38 @@ def draw_rounds(
     )
     era_table = era_loading_table(design) if shared is not None else None
     is_imputed = ~design.is_observed
-    shift = np.where(is_imputed & design.mnar, mnar_delta, 0.0)
+    # Bound-conditioned sides are left out of the MNAR delta (see ImputeDesign.mnar_shift_rows).
+    mnar_rows = design.mnar_shift_rows
+    shift = np.where(is_imputed & mnar_rows, mnar_delta, 0.0)
     stats = None if smc is None else smc.new_stats()
+    has_bounds = design.bound is not None and any(b.bounds is not None for b in design.battles)
+    diagnostics = BoundDiagnostics() if has_bounds else None
     for j, flat in enumerate(indices):
         rng = np.random.default_rng([seed, j])
         theta_shift = None
         if shared is not None:
             theta_shift = shared.theta_centered[theta_index[j]]
-        ctx = round_context(design, post, flat, rng, theta_shift, era_table)
-        values[j] = conditional_draw(design, ctx.means, ctx.tau_b, ctx.sigma, rng, ctx.theta_shift)
+        ctx = round_context(
+            design,
+            post,
+            flat,
+            rng,
+            theta_shift,
+            era_table,
+            None if shared is None else theta_index[j],
+            diagnostics,
+        )
+        values[j] = conditional_draw(
+            design, ctx.means, ctx.tau_b, ctx.sigma, rng, ctx.theta_shift, ctx.bound
+        )
         if smc is not None and stats is not None:
             smc.redraw_round(design, post, values[j], ctx, j, seed, shift, stats)
+        record_bound_values(design, values[j], ctx)
+        if diagnostics is not None:
+            diagnostics.flush_round()
     # An SMC battle's accepted vector already carries the delta, so it is not shifted again.
     covered = np.zeros(design.n_sides, dtype=bool) if smc is None else smc.covered_rows(design)
-    values = apply_mnar_delta(values, is_imputed & ~covered, design.mnar, mnar_delta)
+    values = apply_mnar_delta(values, is_imputed & ~covered, mnar_rows, mnar_delta)
     return RoundSet(
         values=values,
         is_imputed=is_imputed,
@@ -581,4 +814,5 @@ def draw_rounds(
         theta_index=tuple(theta_index) if shared is not None else None,
         smc_stats=stats,
         smc_theta_index=None if smc is None else smc.theta_index,
+        bound_summary=None if diagnostics is None else diagnostics.summary(),
     )

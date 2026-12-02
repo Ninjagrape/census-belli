@@ -492,6 +492,7 @@ class ModelPriors:
     casualty_ratio_dispersion_sd: float = 0.5
     bound_likelihood: str = "exgaussian"
     bound_excess_prior_sd: float = 0.5
+    bound_excess_by_kind: bool = False
     likelihood_family: str = "student_t"
     contamination_pi_alpha: float = 1.0
     contamination_pi_beta: float = 9.0
@@ -560,6 +561,7 @@ class ModelPriors:
             casualty_ratio_dispersion_sd=float(params.get("casualty_ratio_dispersion_sd", 0.5)),
             bound_likelihood=str(params.get("bound_likelihood", "exgaussian")),
             bound_excess_prior_sd=float(params.get("bound_excess_prior_sd", 0.5)),
+            bound_excess_by_kind=bool(params.get("bound_excess_by_kind", False)),
             # Casualties keep their own family: the P1 redesign is troops only, and
             # the spec's likelihood_family now says "normal" for troops.
             likelihood_family=str(params.get(f"{prefix}likelihood_family", "student_t")),
@@ -1911,9 +1913,10 @@ def _attach_exgaussian_bounds(
     Student-t tails of point rows, so a mis-extracted bound (a figure that is
     not a bound at all) is less robustly absorbed than a mis-extracted point;
     the caller inflates ``sd`` to the point rows' variance so the scale at
-    least matches. And there is one excess rate per direction, shared by every
-    side and source: "up to X" is assumed to overshoot by the same typical
-    amount in a Roman and a modern report.
+    least matches. And there is one excess rate per direction (per bound kind
+    for "at least X" when ``bound_excess_by_kind``), shared by every side and
+    source: "up to X" is assumed to overshoot by the same typical amount in a
+    Roman and a modern report.
 
     Args:
         pm_module: The imported pymc module.
@@ -1940,12 +1943,23 @@ def _attach_exgaussian_bounds(
 
     if design.censor_upper_at.size:
         rows = rows_data("censor_upper", design.censor_upper_at)
-        lambda_lower = pm_module.HalfNormal("lambda_lower", sigma=priors.bound_excess_prior_sd)
+        if priors.bound_excess_by_kind:
+            # One excess per kind that has a lower-bound row (a stated floor and a
+            # derived partial sum are different statements); a kind with no row
+            # gets no parameter. lambda_upper stays one: it has a handful of rows.
+            kinds = design.lower_bound_kinds
+            lambda_lower = pm_module.HalfNormal(
+                "lambda_lower", sigma=priors.bound_excess_prior_sd, dims="bound_kind"
+            )
+            nu_lower = lambda_lower[design.bound_kind_index(design.censor_upper_at, kinds)]
+        else:
+            lambda_lower = pm_module.HalfNormal("lambda_lower", sigma=priors.bound_excess_prior_sd)
+            nu_lower = lambda_lower
         pm_module.ExGaussian(
             "obs_bound_lower",
             mu=-eta[rows],
             sigma=sd[rows],
-            nu=lambda_lower,
+            nu=nu_lower,
             observed=-log_y[rows],
         )
 

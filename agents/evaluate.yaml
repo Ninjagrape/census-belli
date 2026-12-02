@@ -103,15 +103,18 @@ params:
   held_out_folds: 5
   # Imputed rounds per fold fit, mixture-pooled for prediction.
   cv_rounds: 3
-  # Sampler draws per chain for evaluation fits; tune is the model's. Lower
-  # than the model's 3000 because evaluation fits are compared, not published,
+  # Sampler draws per chain for evaluation fits; tune comes from eval_tune. Lower
+  # than the model's 2500 because evaluation fits are compared, not published,
   # but each still has to meet the model's write thresholds.
   eval_draws: 1500
+  # Tuning steps per chain for evaluation fits. Unset (null) inherits the
+  # model's tune.
+  eval_tune: 1000
   # Bulk ESS floor for evaluation fits, lowering the model's publish threshold
-  # (800) to this value, never raising it above the model's: at eval_draws they
-  # reach ~715-760, and these fits are compared, not published. 400 is the bar
-  # reconcile and the recovery suites use. max_rhat and max_divergences stay the
-  # model's.
+  # (800) to this value, never raising it above the model's, since these fits are
+  # compared, not published. 400 is the bar reconcile and the recovery suites use.
+  # eval_draws stays at 1500 because the 1250-draw A/B (run 379) reached a min ESS
+  # of only 502. max_rhat and max_divergences stay the model's.
   eval_min_ess_bulk: 400
   calibration_bins: 5
 

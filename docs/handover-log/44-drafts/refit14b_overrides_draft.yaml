@@ -1,0 +1,81 @@
+# DRAFT for user sign-off (refit 14b). Not merged into config/overrides.yaml. Read-only review of the 93 bound-only sides.
+# reviewed.by is PENDING-USER on every entry. Ids continue after ov-0755.
+# Source basis: Wikipedia infoboxes and articles fetched 2026-11-29 (Gefrees, Marathon, Breda 1813, Lake Trasimene, Germanikeia 949,
+# Caesarea 654, Lycus 950, Nicopolis 48 BC); Marathon scholarship from a search snippet only (Krentz, van Wees, Hammond NOT read).
+# LIMITATION: troop_strength states a point or a range, never a bound, so Caesarea 654 (unsourced "fewer than 100,000") and
+# Germanikeia 949 (a De velitatione manual figure) cannot be fixed by override; see the report for the code-level options.
+# Open question before merge: confirm the applier replaces the side's arm-level rows and the derived floor, not just the totals.
+version: 1
+entries:
+  - id: ov-0756
+    kind: troop_strength
+    target: {battle: Battle_of_Marathon-82f0071471, side: Achaemenid Empire}
+    value: {low: 20000, high: 25000}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Marathon', infobox strength2 ('Modern estimates: 25,000 infantry, 1,000 cavalry (unengaged), >100,000 armed oarsmen and sailors (reserve), 600 triremes, >50 horse-carriers, >200 supply ships'); modern low estimates of 20,000 (Bengtson, Davis) to 25,000 (Moerbeek) as listed in a Wikipedia mirror of the article; Krentz, van Wees and Hammond not read"
+    note: "The derived floor is 126,000 because the sum took the >100,000 reserve oarsmen and sailors as a third arm (a naval crew is not a land force, and the infobox marks it reserve), so reconcile settled at 76,723 against a scholarly engaged figure of 20,000-25,000, a 3x to 4x overstatement. 'More than 100,000' is itself an ancient-style inflation. Athens is 12,043 (10,000-11,000 in the infobox). Confidence: high that the engaged figure is far below 76,723, medium on 20,000-25,000 (the scholarly range runs to 40,000 for How and Wells and 60,000-90,000 when oarsmen are counted)."
+    reviewed: {by: PENDING-USER, "on": 2026-11-29}
+
+  - id: ov-0757
+    kind: troop_strength
+    target: {battle: Battle_of_Gefrees-65ecdb6009, side: Austria}
+    value: {point: 6000}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Gefrees', infobox strength1, 'At Gefrees: 6,000 Austrians' (the 13,000 Austrians and 2,000 Brunswickers are under 'Entire campaign'); article text: Kienmayer's 2 Grenzer regiments about 5,300 men plus several hundred irregular militia, the Black Brunswickers stayed north and did not fight"
+    note: "The derived floor 21,000 sums the campaign totals (13,000 + 2,000) with the at-Gefrees 6,000, mixing scopes and counting the Austrian 6,000 inside the 13,000. Reconcile settled at 22,622 against 5,300-6,000 engaged, a 3.7x overstatement. Confidence: high."
+    reviewed: {by: PENDING-USER, "on": 2026-11-29}
+
+  - id: ov-0758
+    kind: troop_strength
+    target: {battle: Battle_of_Gefrees-65ecdb6009, side: First French Empire}
+    value: {point: 7500}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Gefrees', infobox strength2, 'At Gefrees: 7,500 French' (Entire campaign: 15,000 French, 15,000 Westphalians, 5,000 Saxons); article text: Junot's two line infantry regiments, a Bavarian depot battalion and a dragoon regiment, roughly 7,500 men"
+    note: "Same defect as ov-0757: the derived floor 42,500 sums the campaign totals (15,000 + 15,000 + 5,000) with the 7,500 at Gefrees; reconcile settled at 41,483, 5.5x the engaged 7,500. Confidence: high. With ov-0757 the battle becomes 6,000 v 7,500 (a win by the smaller side) instead of 22,622 v 41,483 (a win against 1.8:1 odds)."
+    reviewed: {by: PENDING-USER, "on": 2026-11-29}
+
+  - id: ov-0759
+    kind: troop_strength
+    target: {battle: Third_Battle_of_Petersburg-290b5a2516, side: Confederate States}
+    value: {low: 18000, high: 20000}
+    scope: engaged
+    source: "Wikipedia, 'Third Battle of Petersburg', infobox strength2 ('40-45,000' with '18-20,000 (engaged)', citing Calkins, The Appomattox Campaign (1997) p. 63)"
+    note: "The ceiling fixed on 45,000, which is Lee's whole Petersburg army (available), while the infobox's own 'engaged' figure is 18,000-20,000. The Union side carries 114,335 (Official Records, whole army) and 101,240 reconciled, also an available figure, so the pair is available v engaged; the Union side needs its own engaged figure, not drafted here (not read). Confidence: high on the scope mismatch, medium on the numbers."
+    reviewed: {by: PENDING-USER, "on": 2026-11-29}
+
+  - id: ov-0760
+    kind: troop_strength
+    target: {battle: Siege_of_Breda_1813-38fa4ec065, side: Russian Empire}
+    value: {point: 2270}
+    scope: engaged
+    source: "Wikipedia, 'Siege of Breda (1813)', infobox: Russian Empire 1,200 infantry, 4 cannons, 2 squadrons hussars; Kingdom of Prussia 170 hussars; United Netherlands Phaffs' Infantry Regiment 400, Breda militia 500, 9 cannons (all on the Sixth Coalition side)"
+    note: "The side is the whole allied force but the derived floor 1,370 is 1,200 + 170, because the infantry arm took the larger of 1,200 and 400 instead of adding them and the 500 militia dropped out. 1,200 + 170 + 400 + 500 = 2,270. Possible overlap between the Russian 2 squadrons and the Prussian 170 hussars (not checked), so 2,270 may be 100-200 high. The French side is 13,984 (infobox 12,000 infantry), an order of magnitude over the allied force, which should be checked against the article's text before trusting the battle. Confidence: medium."
+    reviewed: {by: PENDING-USER, "on": 2026-11-29}
+
+  # Added by the refit-14b class-b sweep (Chinsurah, Lake George, Alexandria 47 BC). Genoa 1747 deliberately not drafted (see report).
+  - id: ov-0764
+    kind: troop_strength
+    target: {battle: Battle_of_Chinsurah-a90b74c469, side: East India Company}
+    value: {low: 1200, high: 1450}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Chinsurah', infobox strength1 (300 European infantry, 800 sepoys, 50 European cavalry, 200 Indian cavalry, 100 Bengali cavalry from Mir Jafar = 1,450, plus 3 warships); article text: Forde's force raised by Calcutta reinforcements to about 1,200 men; Dutch landing force 'more than fifteen hundred European and Malay troops'"
+    note: "The side holds the British arms (1,450 men) but also the Dutch infobox rows (150 Europeans and 300 sepoys garrison, 700 Europeans reinforcements, 7 warships), so the derived floor is 1,950 and reconcile settled at 1,621 against a British engaged force of 1,200-1,450. The Dutch side (700 Europeans + 800 Malays landed, 150 + 300 garrison not engaged in the field) is NOT stored as a battle_sides row, and this side's outcome is None, so the battle has one side only; an override cannot add a side, so the battle needs a code-level or manual fix of the missing Dutch side and outcome (British win, Dutch routed) before it informs the model. Confidence: high that 1,621 is too high and contaminated by Dutch rows, medium on 1,200-1,450 (text 1,200 vs infobox 1,450 including the 200 Indian and 100 Bengali horse)."
+    reviewed: {by: PENDING-USER, "on": 2026-11-29}
+
+  - id: ov-0765
+    kind: troop_strength
+    target: {battle: Battle_of_Lake_George-e527b3c197, side: Kingdom of France}
+    value: {low: 1420, high: 1500}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Lake George', infobox strength2 (~220 French regulars, ~600 Canadian militia, ~600 Indians = 1,420); article text: Dieskau's column of 1,500 (220 grenadiers, 680 Canadian militia, 600 Kahnawake Iroquois, Abenaki and Nipissing warriors); the earlier total of 3,573 men is the whole expedition, half of which was left at Lake Champlain"
+    note: "The derived floor 820 is 220 + 600: the two 600 figures (militia and Indians) share a floor arm and only one survives, so the 600 Indians drop out; reconcile settled at 690. Counting both gives 1,420 (infobox) to 1,500 (text). The article notes that the Abenaki and Christian Iroquois largely did not join the final assault on Johnson's camp, so the combat-engaged count could be lower, but they were present in the ambush, and the infobox counts them. The British side has no troop rows (est None); the infobox gives ~1,720 militia and ~200 Indians, which pairs with this side. Confidence: high that 690 is an undercount, medium-high on 1,420-1,500."
+    reviewed: {by: PENDING-USER, "on": 2026-11-29}
+
+  - id: ov-0766
+    kind: troop_strength
+    target: {battle: Siege_of_Alexandria_47_BC-219427d58d, side: Roman Republic}
+    value: {low: 4000, high: 8800}
+    scope: engaged
+    source: "Wikipedia, 'Siege of Alexandria (47 BC)', infobox: initially 3,200 infantry and 800 cavalry (Legio VI Ferrata and XXVII remnants), after reinforcements 8,000 infantry and 800 cavalry, 19 warships and 15 smaller vessels; historyofwar.org, 'Siege of Alexandria, August 48-January 47 BC' (Caesar besieged with about 4,000 men from autumn 48 BC to January 47 BC); Caesar, Bellum Civile 3.106 and Bellum Alexandrinum not read directly"
+    note: "The stored rows take the two phases (3,200 and 8,000 infantry) as arms and 8,800 is the post-reinforcement figure, so reconcile (9,244) describes the end of the siege, not the 4-month period in which Caesar was blockaded with about 4,000 men against the Egyptian 20,000 infantry and 2,000 cavalry (22,000 floor, 17,766 reconciled, itself an ancient figure for Achillas' army). Ancient-source caveat: both sides' counts derive from Caesarian narrative, and the infobox reinforcement figures differ between versions of the Wikipedia page (one mirror shows 20,000 and 2,000 for the post-relief Roman side, which looks like a mis-pasted Egyptian block; the Battle of the Nile article puts Caesar's side at c. 20,000 infantry and c. 1,000 cavalry with Mithridates' allied army). The range is wide because the relief columns are not documented in numbers; if one figure is wanted, 4,000 describes the siege proper. Confidence: medium on 4,000 for the siege, low on 8,800."
+    reviewed: {by: PENDING-USER, "on": 2026-11-29}

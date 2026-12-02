@@ -51,6 +51,7 @@ def test_params_read_the_spec_defaults() -> None:
     params = EvaluateParams.from_mapping(raw["params"])
 
     assert (params.held_out_folds, params.cv_rounds, params.eval_draws) == (5, 3, 1500)
+    assert params.eval_tune == 1000
     assert (params.top_n, params.min_top_overlap, params.seed) == (20, 12, 20261014)
     assert params.eval_min_ess_bulk == 400
     mp = load_eval_model_params(params)
@@ -93,6 +94,26 @@ def test_eval_model_params_lower_the_draws_and_keep_the_models_numbers(tmp_path:
     assert mp.sampler.draws == 20
     assert mp.sampler.tune > 0
     assert mp.scale == "neutral" and mp.max_rhat == 1.02
+
+
+def test_eval_tune_unset_inherits_the_models_tune(tmp_path: Path) -> None:
+    params = _params(tmp_path, eval_tune=None)
+    model_tune = load_model_params(
+        yaml.safe_load((ROOT / "agents" / "model.yaml").read_text("utf-8"))["params"]
+    ).sampler.tune
+
+    assert load_eval_model_params(params).sampler.tune == model_tune
+
+
+def test_eval_tune_set_overrides_tune_and_keeps_eval_draws(tmp_path: Path) -> None:
+    mp = load_eval_model_params(_params(tmp_path, eval_tune=7))
+
+    assert (mp.sampler.tune, mp.sampler.draws) == (7, 20)
+
+
+def test_eval_tune_zero_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="eval_tune must be at least 1"):
+        _params(tmp_path, eval_tune=0)
 
 
 def test_eval_model_params_refuse_a_published_scale_model_spec(tmp_path: Path) -> None:

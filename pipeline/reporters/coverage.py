@@ -22,6 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from sqlalchemy.sql.elements import TextClause
 
+from pipeline.overrides import OverrideError, load_overrides
 from pipeline.reporters.coverage_series import (
     CREDITED_BATTLES,
     ONE_COMMANDER_ROW,
@@ -112,6 +113,15 @@ _SUPERIOR_ONLY = text(
 _N_COMPONENTS = text(
     "SELECT CAST(diagnostics -> 'components' ->> 'n_components' AS INT) "
     "FROM model_runs WHERE run_id = :run_id"
+)
+# The impute run behind the ranking: the newest written neutral fit. bound_sides is
+# absent when the mode was off or the draws carried no bound rows.
+_IMPUTE_BOUND = text(
+    "SELECT diagnostics -> 'bound_sides' ->> 'mode', "
+    "CAST(diagnostics -> 'bound_sides' ->> 'bound_conditioned' AS INT) "
+    "FROM model_runs WHERE model_type = 'imputation' AND completed_at IS NOT NULL "
+    "AND diagnostics ->> 'scale' = 'neutral' AND diagnostics ->> 'written' = 'true' "
+    "ORDER BY run_id DESC LIMIT 1"
 )
 _EXTRACT_OK = text("SELECT COUNT(*) FROM llm_calls WHERE stage = 'extract' AND status = 'ok'")
 _CENTURIES = text(
@@ -251,6 +261,12 @@ class CoverageStats:
     sole_commander_eras: tuple[SoleCommanderEra, ...] = ()
     superior_only_generals: int | None = None
     casualty_excess_sides: int | None = None
+    # "exgaussian" or "censored" when the impute run conditioned bound-only sides on
+    # their bounds; None for mode off, no bound-conditioned side, or an unknown run.
+    bound_impute_mode: str | None = None
+    # troop_report_drop entries in the overrides file: infobox figures removed by
+    # hand, whose sides are imputed. None when the file cannot be read.
+    dropped_troop_reports: int | None = None
 
 
 def era_label(year: int) -> str:
@@ -364,6 +380,27 @@ def count_casualty_excess(rows: Iterable[tuple[float | None, float | None]]) -> 
     return sum(1 for cas, troops in rows if cas is not None and troops is not None and cas > troops)
 
 
+def _bound_impute_mode(conn: Connection) -> str | None:
+    row = conn.execute(_IMPUTE_BOUND).first()
+    if row is None or row[0] not in ("exgaussian", "censored") or not row[1]:
+        return None
+    return str(row[0])
+
+
+def _dropped_troop_reports() -> int | None:
+    """How many extracted troop figures the overrides file drops by hand.
+
+    Returns:
+        The number of ``troop_report_drop`` entries, or None when the overrides
+        file is unreadable (the disclosure then leaves the count out).
+    """
+    try:
+        return len(load_overrides().of_kind("troop_report_drop"))
+    except OverrideError as exc:
+        logger.warning("report_coverage_unavailable", item="dropped_troop_reports", error=str(exc))
+        return None
+
+
 def _casualty_excess(conn: Connection, run_id: int) -> int:
     return count_casualty_excess(
         (None if c is None else float(c), None if t is None else float(t))
@@ -474,6 +511,10 @@ def load_coverage(conn: Connection, run_id: int, *, min_battles: int) -> Coverag
         casualty_excess_sides=guarded(
             conn, "casualty_excess", lambda: _casualty_excess(conn, run_id), None
         ),
+        bound_impute_mode=guarded(
+            conn, "bound_impute_mode", lambda: _bound_impute_mode(conn), None
+        ),
+        dropped_troop_reports=_dropped_troop_reports(),
         sigma_skill=guarded(conn, "sigma_skill", lambda: load_sigma_skill(conn, run_id), None),
         reported_vs_reconciled=guarded(
             conn, "reported_vs_reconciled", lambda: load_reported_vs_reconciled(conn, run_id), ()

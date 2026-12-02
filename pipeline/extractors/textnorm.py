@@ -20,6 +20,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Final
 
@@ -39,6 +40,13 @@ __all__ = [
     "infer_casualty_type",
     "infer_scope",
     "is_modern_estimate",
+    "MIN_SUMMED_HEADCOUNT",
+    "alternative_comparator",
+    "bracketed_contingent_label",
+    "count_unquantified_formations",
+    "is_headcount",
+    "is_non_combatant_figure",
+    "is_unit_count",
     "normalise_label",
     "parse_number",
     "parse_quantities",
@@ -419,6 +427,16 @@ _LOWER_RE: Final = re.compile(
 )
 
 _SEGMENT_SPLIT_RE: Final = re.compile(r"[\n;]+")
+_LINE_BREAK_RE: Final = re.compile(r"<br\s*/?>|\n", re.IGNORECASE)
+
+# A figure below this is far likelier a count of guns, ships or animals than
+# of men, unless its own words name people.
+MIN_SUMMED_HEADCOUNT: Final[float] = 100.0
+
+
+def _line_of(segment: str, start: int) -> int:
+    """Index of the line a figure starting at ``start`` is on within its clause."""
+    return len(_LINE_BREAK_RE.findall(segment[:start]))
 
 
 @dataclass(frozen=True)
@@ -450,6 +468,47 @@ class Quantity:
     block_first: bool = False
     explicit_engaged: bool = False
     total_worded: bool = False
+    # Where the figure sits in its clause (character offset) and on which line
+    # of it ("<br>" and newlines break lines), so a bracketed figure can be
+    # compared with the figures before it on its own line.
+    pos: int = 0
+    line: int = 0
+
+
+_SCALE_WORD_RE: Final = re.compile(r"thousand|million|billion", re.IGNORECASE)
+
+
+def _share_range_scale(lo_token: str, hi_token: str, low: float, high: float) -> float:
+    """Lend a range's high-end scale to a bare low end.
+
+    "14-15,000" and "150-160 thousand" write the unit once, at the end; read
+    independently the low end becomes 14 or 150. The low end is rescaled only
+    when that lands it inside one order of magnitude below the high end, so
+    "0-16,000" and "800-1,200" stay as written.
+
+    Args:
+        lo_token: The raw low-end text.
+        hi_token: The raw high-end text.
+        low: The low end parsed on its own.
+        high: The high end parsed on its own.
+
+    Returns:
+        The low end, rescaled if the high end carries a unit it lacks.
+    """
+    if "," in lo_token or _SCALE_WORD_RE.search(lo_token):
+        return low
+    word = _SCALE_WORD_RE.search(hi_token)
+    if word is not None:
+        scale = _MULTIPLIERS[word.group(0).lower()]
+    else:
+        groups = hi_token.split(".")[0].count(",")
+        scale = 1_000.0**groups
+    if scale == 1.0:
+        return low
+    scaled = low * scale
+    if high / 10 <= scaled <= high:
+        return scaled
+    return low
 
 
 def parse_number(token: str) -> float | None:
@@ -538,12 +597,21 @@ _SCOPE_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
     (_ENGAGED_RE, "engaged"),
 )
 
+# "civilians" alone names a population, but "soldiers and civilians" is a mixed
+# force the page counts as one figure, so the word after a combatant noun and a
+# conjunction does not count. Lookbehinds are fixed-width, hence one per noun.
+_CIVILIANS_ALONE: Final = (
+    r"(?<!soldiers and )(?<!troops and )(?<!men and )(?<!combatants and )(?<!militia and )"
+    r"(?<!soldiers & )(?<!troops & )(?<!men & )"
+    r"civilians?(?!\s+(?:levies|militia|volunteers|fighters|defenders|troops|soldiers))"
+)
+
 # A figure counting people rather than an army: a migrating nation, its
 # non-combatants, a city's inhabitants. Such a figure says nothing about
 # the force that fought, so it gets its own scope instead of "engaged".
 _POPULATION_RE: Final = re.compile(
     r"\b(?:people(?![\'’]s)|peoples(?![\'’])|population|non-?combatants?"
-    r"|civilians?(?!\s+(?:levies|militia|volunteers|fighters|defenders|troops|soldiers))"
+    rf"|{_CIVILIANS_ALONE}"
     r"|inhabitants|refugees)\b",
     re.IGNORECASE,
 )
@@ -906,7 +974,10 @@ def _range_quantities(
         for match in list(pattern.finditer(remainder)):
             low = parse_number(match.group("lo"))
             high = parse_number(match.group("hi"))
-            if low is None or high is None or high < low:
+            if low is None or high is None:
+                continue
+            low = _share_range_scale(match.group("lo"), match.group("hi"), low, high)
+            if high < low:
                 continue
             if _MONTH_AFTER_RE.match(remainder[match.end() :]):
                 # Blanked so the single-number pass does not read "16" alone.
@@ -945,6 +1016,8 @@ def _range_quantities(
                         trailing=trailing,
                         explicit_engaged=engaged,
                         total_worded=total_worded,
+                        pos=match.start(),
+                        line=_line_of(segment, match.start()),
                     )
                 )
             remainder = (
@@ -1134,6 +1207,171 @@ def is_support_arm(quantity: Quantity) -> bool:
     return any(_SUPPORT_ARM_NOUN_RE.match(w) for w in _noun_words(quantity))
 
 
+_NAVAL_CREW_RE: Final = re.compile(r"\b(?:oarsmen|rowers?|sailors?|seamen|crews?)\b", re.IGNORECASE)
+# Wording that says the men did not fight. A bare "reserve" is not enough: it is
+# also a formation name ("cavalry reserves" often charged), see _BARE_RESERVE_RE.
+_RESERVE_RE: Final = re.compile(
+    r"\b(?:unengaged|not\s+engaged|uncommitted|not\s+committed|held\s+in\s+reserve|in\s+reserve)\b",
+    re.IGNORECASE,
+)
+_BARE_RESERVE_RE: Final = re.compile(r"\breserves?\b", re.IGNORECASE)
+_NON_COMBATANT_RE: Final = re.compile(
+    rf"\b(?:unarmed|non-?combatants?|camp[- ]followers?|{_CIVILIANS_ALONE})\b",
+    re.IGNORECASE,
+)
+_OPEN_PAREN_RE: Final = re.compile(r"\([^)]*$")
+_PAREN_GROUP_RE: Final = re.compile(r"\(([^)]*)\)")
+# Formation nouns: a small count of these is a number of units, not of men.
+_UNIT_NOUN_RE: Final = re.compile(
+    r"^(?:squadrons?|battalions?|regiments?|companies|company|brigades?|divisions?|legions?"
+    r"|corps|batteries|battery|cohorts?|ships?|flotillas?|columns?|detachments?|platoons?)\b",
+    re.IGNORECASE,
+)
+
+
+def is_unit_count(quantity: Quantity) -> bool:
+    """Whether a small figure counts formations ("2 squadrons"), not men.
+
+    Args:
+        quantity: A parsed figure.
+
+    Returns:
+        True when a formation noun is among the noun words before any
+        personnel word.
+    """
+    for word in _noun_words(quantity):
+        if _PERSONNEL_NOUN_RE.match(word):
+            return False
+        if _UNIT_NOUN_RE.match(word):
+            return True
+    return False
+
+
+def _is_bracketed_year(quantity: Quantity) -> bool:
+    """Whether a figure is a year in brackets after a name ("USS Winona (1861)").
+
+    A bracketed headcount is written with a thousands comma when it is that
+    large ("(1,500)"), so a comma-free four-digit figure in brackets is a date.
+    """
+    year = int(quantity.value)
+    return (
+        1000 <= year <= 2100
+        and year == quantity.value
+        and not quantity.noun
+        and f"({year})" in quantity.context
+    )
+
+
+def is_headcount(quantity: Quantity) -> bool:
+    """Whether a figure counts men, not formations, guns or a handful of unknowns.
+
+    Args:
+        quantity: A parsed figure.
+
+    Returns:
+        False for a count of units or equipment. Otherwise True for a figure of
+        ``MIN_SUMMED_HEADCOUNT`` or more, or a smaller one whose own words name
+        people.
+    """
+    if is_unit_count(quantity) or is_equipment_count(quantity):
+        return False
+    return quantity.value >= MIN_SUMMED_HEADCOUNT or is_personnel_count(quantity)
+
+
+def alternative_comparator(quantity: Quantity, others: Sequence[Quantity]) -> Quantity | None:
+    """The headcount a bracketed figure is an alternative to, if there is one.
+
+    "49,000 French (20,000-60,000)" and "19,000 Spanish (20,000 committed)"
+    restate or qualify the figure before the bracket, whatever their size.
+    "6 Legions (30,000 approx)", "(~300 soldiers)" and the second contingent of
+    "1 FFF Battalion (350 men)<br>1 LRDG (76 men)" have no headcount before the
+    bracket on their own line, so the bracket is the side's own number. A
+    bracket that opens its line ("(20,000 committed)" under "45,000 infantry")
+    qualifies the lines above it, so it is compared with the earlier lines.
+
+    Args:
+        quantity: A parsed figure.
+        others: The other figures of the same field, in any order.
+
+    Returns:
+        The nearest earlier headcount on the same line, or None when the
+        figure is not bracketed or nothing on its line precedes it.
+    """
+    if not _OPEN_PAREN_RE.search(quantity.lead):
+        return None
+    before = [
+        o
+        for o in others
+        if o is not quantity
+        and o.context == quantity.context
+        and o.line == quantity.line
+        and o.pos < quantity.pos
+        and is_headcount(o)
+    ]
+    if before:
+        return max(before, key=lambda o: o.pos)
+    if not _opens_its_line(quantity):
+        return None
+    index = next((i for i, o in enumerate(others) if o is quantity), len(others))
+    above = [
+        o
+        for o in others[:index]
+        if o.context != quantity.context and not _OPEN_PAREN_RE.search(o.lead) and is_headcount(o)
+    ]
+    return above[-1] if above else None
+
+
+def _opens_its_line(quantity: Quantity) -> bool:
+    """Whether nothing but a bracket and estimate words precede the figure on its line."""
+    tail = _LINE_BREAK_RE.split(quantity.lead)[-1]
+    residue = _LEAD_NOISE_RE.sub(" ", tail).replace("~", " ").replace("≈", " ")
+    return "(" in residue and not re.search(r"[A-Za-z0-9]", residue)
+
+
+def is_non_combatant_figure(quantity: Quantity, others: Sequence[Quantity] = ()) -> str | None:
+    """Whether a figure counts men who are not part of the side's fighting force.
+
+    Such a figure must not be summed into a derived side total: it is a
+    fleet's oarsmen, a reserve that never fought, camp followers, or a bracketed
+    alternative or sub-figure of the figure before it ("49,000 (20,000
+    committed)"). The figure's own lead and noun are read, and the bracketed
+    groups right after it ("(unengaged)"), so a word elsewhere in the field
+    does not exclude it.
+
+    Args:
+        quantity: A parsed figure.
+        others: The other figures of the same field. A bracketed figure is an
+            alternative only when a headcount precedes it on its own line (see
+            :func:`alternative_comparator`); otherwise it is the side's own
+            number ("6 Legions (30,000 approx)", "(approximately 35,000)").
+
+    Returns:
+        The reason it is excluded (``naval``, ``reserve``, ``non_combatant``,
+        ``population_scope``, ``bracketed_year``,
+        ``parenthetical_alternative`` or ``reserve_ambiguous``), or None when
+        it counts as a combatant.
+        ``reserve_ambiguous`` is a bare "reserve(s)" figure: it may have
+        fought, so it stays out of the sum but the side's list is not closed.
+    """
+    words = f"{quantity.lead} {quantity.noun}"
+    after = " ".join(_PAREN_GROUP_RE.findall(quantity.trailing))
+    if quantity.branch == "naval" or _NAVAL_CREW_RE.search(words):
+        return "naval"
+    if _RESERVE_RE.search(words) or _RESERVE_RE.search(after):
+        return "reserve"
+    if _NON_COMBATANT_RE.search(words):
+        return "non_combatant"
+    if quantity.scope == "population":
+        return "population_scope"
+    if _is_bracketed_year(quantity):
+        return "bracketed_year"
+    if alternative_comparator(quantity, others) is not None:
+        return "parenthetical_alternative"
+    if _BARE_RESERVE_RE.search(words) or _BARE_RESERVE_RE.search(after):
+        return "reserve_ambiguous"
+    return None
+
+
 def is_labelled_figure(quantity: Quantity) -> bool:
     """Whether words before the number label it ("Wellington's army:", "II Corps:").
 
@@ -1147,6 +1385,53 @@ def is_labelled_figure(quantity: Quantity) -> bool:
     """
     residue = _LEAD_NOISE_RE.sub(" ", quantity.lead)
     return bool(re.search(r"[A-Za-z]{2,}", residue) or re.search(r"\b[IVX]{1,4}\b", residue))
+
+
+def count_unquantified_formations(text: str) -> int:
+    """Count formation mentions with no figure after them on their line.
+
+    "6 Legions (30,000 approx)" is a formation count the figure restates, but
+    "1 brigade" on a line of its own is part of the side that no figure
+    measures.
+
+    Args:
+        text: One strength field.
+
+    Returns:
+        How many such mentions the field holds.
+    """
+    count = 0
+    for line in _LINE_BREAK_RE.split(text):
+        for clause in _SEGMENT_SPLIT_RE.split(line):
+            numbers = list(_NUMBER_RE.finditer(clause))
+            for index, found in enumerate(numbers):
+                if _FORMATION_RE.match(clause[found.end() :]) and index == len(numbers) - 1:
+                    count += 1
+    return count
+
+
+def bracketed_contingent_label(quantity: Quantity) -> str:
+    """The name written before a bracketed figure that counts that contingent.
+
+    "1 FFF Battalion (350 men)" and "Spanish (5,000)" give each contingent's
+    own headcount in brackets after its name, so the name is a label of the
+    figure, not a heading that may cover other parts of the side the way
+    "II Corps:" can.
+
+    Args:
+        quantity: A parsed figure.
+
+    Returns:
+        The words before the bracket, on the figure's own line, or an empty
+        string when the figure is not written in brackets after a name or
+        the name ends in a colon.
+    """
+    tail = _LINE_BREAK_RE.split(quantity.lead)[-1]
+    residue = _LEAD_NOISE_RE.sub(" ", tail).replace("~", " ").replace("≈", " ").rstrip()
+    if not residue.endswith("(") or ":" in residue:
+        return ""
+    name = residue[:-1].strip()
+    return name if re.search(r"[A-Za-z]{2,}", name) else ""
 
 
 def is_orphan_figure(quantity: Quantity) -> bool:
@@ -1418,6 +1703,8 @@ def parse_quantities(text: str, *, default_scope: str = "unknown") -> list[Quant
                     trailing=_after_window(segment, match.end()),
                     explicit_engaged=engaged,
                     total_worded=total_worded,
+                    pos=match.start(),
+                    line=_line_of(segment, match.start()),
                 )
             )
 

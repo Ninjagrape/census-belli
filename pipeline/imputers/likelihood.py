@@ -22,6 +22,16 @@ shared part is the loadings), so the precision is diagonal.
 A side is missing when it has no point row: bound-only, or no usable report at
 all. A side with a point row is never weak. There is no precision threshold.
 
+## Bound rows
+
+Reconcile's neutral fit also exports its bound rows ("at least X", "up to X"; the
+``bnd_*`` keys, version ``bnd_version``). A bound-only side stays missing, and its
+imputed total is conditioned on its bounds through reconcile's soft-bound model
+(:mod:`pipeline.imputers.bounds`); the rows are carried per battle in
+:class:`~pipeline.imputers.records.BoundRows`, apart from the point likelihood. A
+file without the keys (written before the export) is not refused: impute logs
+``impute_bound_rows_absent`` and runs as it did, ignoring bounds.
+
 ## Shared error
 
 Reconcile's neutral posterior has error shared across battles (the unlabelled
@@ -46,11 +56,19 @@ from typing import Any
 import numpy as np
 import structlog
 
-from pipeline.imputers.records import BattleLikelihood, SideRow
+from pipeline.imputers.records import (
+    BOUND_MODES,
+    BattleLikelihood,
+    BoundModel,
+    BoundRows,
+    SideRow,
+)
+from pipeline.reconcilers.likelihood_export import BOUND_EXPORT_VERSION, POOLED_KIND
 
 __all__ = [
     "LIKELIHOOD_KEYS",
     "LikelihoodStats",
+    "NeutralBounds",
     "NeutralDraws",
     "SharedError",
     "StaleDrawsFileError",
@@ -79,10 +97,58 @@ LIKELIHOOD_KEYS = (
     "lik_loading_names",
 )
 _THETA_KEYS = ("g_unlabelled", "a_era", "offset_bar")
+# Bound-block versions this impute reads. 1: one ``(n_draws,)`` "at least" excess.
+# 2: ``(n_draws, n_kinds)`` plus ``bnd_kind`` / ``bnd_kind_names``.
+_ACCEPTED_BOUND_VERSIONS = (1, BOUND_EXPORT_VERSION)
+_BOUND_KEYS = (
+    "bnd_side_pos",
+    "bnd_log_x",
+    "bnd_dir",
+    "bnd_c_mean",
+    "bnd_c_loadings",
+    "bnd_sd",
+    "bnd_nu_upper_draws",
+    "bnd_nu_lower_draws",
+)
+# Reconcile's own q05 / q95 of ``mu_side``: the flag-free reference the bound
+# diagnostics compare drawn totals with.
+_REFERENCE_QUANTILES = (0.05, 0.95)
 
 
 class StaleDrawsFileError(ValueError):
     """The neutral draws file predates the exported likelihood."""
+
+
+@dataclass(frozen=True)
+class NeutralBounds:
+    """The ``bnd_*`` block of the neutral draws file: one entry per bound row.
+
+    Attributes:
+        side_pos: Position of each row's side in the file's ``side_id`` order.
+        log_x: The stated figure, log scale.
+        direction: ``+1`` "at least", ``-1`` "up to".
+        c_mean: Row offset at reconcile's posterior mean.
+        c_loadings: ``(r, p)`` slope of the offset on the centred shared
+            parameters, on the columns of ``lik_loading_names``.
+        sd: Row noise sd.
+        nu_upper_draws: ``(n_draws,)`` mean excess of "up to" rows, row-aligned
+            with ``draws``; NaN where reconcile fitted none.
+        nu_lower_draws: ``(n_draws, n_kinds)`` mean excess of "at least" rows, one
+            column per bound kind (a version-1 file has one).
+        kind: ``(r,)`` the ``nu_lower_draws`` column each row uses.
+        kind_names: Labels of those columns.
+    """
+
+    side_pos: np.ndarray
+    log_x: np.ndarray
+    direction: np.ndarray
+    c_mean: np.ndarray
+    c_loadings: np.ndarray
+    sd: np.ndarray
+    nu_upper_draws: np.ndarray
+    nu_lower_draws: np.ndarray
+    kind: np.ndarray
+    kind_names: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -120,6 +186,8 @@ class NeutralDraws:
     lik_has_point: np.ndarray | None = None
     lik_loadings: np.ndarray | None = None
     lik_loading_names: tuple[str, ...] = ()
+    bnd_version: int | None = None
+    bounds: NeutralBounds | None = None
 
     @property
     def theta(self) -> dict[str, np.ndarray]:
@@ -156,13 +224,19 @@ class LikelihoodStats:
     ``shared_reason`` then says why. ``bound_only_side_ids`` are the in-scope
     sides the file lists without a point row; every other side without a
     likelihood is absent from the file, and the stage tells ``no_reports`` from
-    ``other`` using the database.
+    ``other`` using the database. ``bound`` is the excess model when bound rows
+    are conditioned on, and ``bound_conditioned_side_ids`` the sides that carry
+    one; ``bound_rows_dropped`` counts exported rows left out because their side
+    has a point row or is out of scope.
     """
 
     stale_sides: int = 0
     bound_only_side_ids: frozenset[int] = frozenset()
     shared: SharedError | None = None
     shared_reason: str = "disabled"
+    bound: BoundModel | None = None
+    bound_conditioned_side_ids: frozenset[int] = frozenset()
+    bound_rows_dropped: int = 0
 
 
 _OPTIONAL_ARRAYS = (*_THETA_KEYS, "side_era", "side_unlabelled_share", "m0_draws")
@@ -209,6 +283,25 @@ def load_neutral_draws(path: Path, *, require_likelihood: bool = True) -> Neutra
             for key in _OPTIONAL_ARRAYS
             if key in data.files
         }
+        bnd_version = int(data["bnd_version"]) if "bnd_version" in data.files else None
+        if bnd_version is not None and bnd_version not in _ACCEPTED_BOUND_VERSIONS:
+            raise ValueError(
+                f"{path.name}: bnd_version {bnd_version} is not one of "
+                f"{_ACCEPTED_BOUND_VERSIONS} this impute reads; re-run reconcile (or update impute)"
+            )
+        bound_arrays: dict[str, np.ndarray] = {}
+        if bnd_version is not None and "bnd_side_pos" in data.files:
+            absent = [key for key in _BOUND_KEYS if key not in data.files]
+            if absent:
+                raise ValueError(f"{path.name}: bound rows are missing {absent}")
+            bound_arrays = {key: np.asarray(data[key]) for key in _BOUND_KEYS}
+            if bnd_version >= 2:
+                for key in ("bnd_kind", "bnd_kind_names"):
+                    if key not in data.files:
+                        raise ValueError(
+                            f"{path.name}: version {bnd_version} bound rows lack {key}"
+                        )
+                    bound_arrays[key] = np.asarray(data[key])
         likelihood: dict[str, Any] = {}
         if not missing:
             likelihood = {
@@ -243,6 +336,11 @@ def load_neutral_draws(path: Path, *, require_likelihood: bool = True) -> Neutra
             raise ValueError(f"{path}: {key} has shape {array.shape}, expected {expected[key]}")
     if likelihood:
         _validate_likelihood(path, likelihood, n_sides)
+    bounds = None
+    if bound_arrays:
+        bounds = _validate_bounds(
+            path, bound_arrays, n_sides, n_draws, len(likelihood.get("lik_loading_names", ()))
+        )
     return NeutralDraws(
         run_id,
         side_id,
@@ -254,6 +352,90 @@ def load_neutral_draws(path: Path, *, require_likelihood: bool = True) -> Neutra
         started_at,
         **optional,
         **likelihood,
+        bnd_version=bnd_version,
+        bounds=bounds,
+    )
+
+
+def _validate_bounds(
+    path: Path, arrays: dict[str, np.ndarray], n_sides: int, n_draws: int, n_theta: int
+) -> NeutralBounds:
+    """Check the shapes and values of the exported bound rows.
+
+    Args:
+        path: The file, for messages.
+        arrays: The raw ``bnd_*`` arrays.
+        n_sides: Sides in the file.
+        n_draws: Thinned reconcile draws in the file.
+        n_theta: Columns of ``lik_loadings`` (the shared parameters kept).
+
+    Returns:
+        The typed block.
+
+    Raises:
+        ValueError: If a shape disagrees, a side position is out of range, a
+            direction is not +-1, or a figure, offset or sd is not usable.
+    """
+    n_rows = len(arrays["bnd_side_pos"])
+    for key in ("bnd_side_pos", "bnd_log_x", "bnd_dir", "bnd_c_mean", "bnd_sd"):
+        if arrays[key].shape != (n_rows,):
+            raise ValueError(f"{path}: {key} has shape {arrays[key].shape}, expected ({n_rows},)")
+    loadings = np.asarray(arrays["bnd_c_loadings"], dtype=np.float64)
+    if loadings.shape != (n_rows, n_theta):
+        raise ValueError(
+            f"{path}: bnd_c_loadings has shape {loadings.shape}, expected ({n_rows}, {n_theta})"
+        )
+    if arrays["bnd_nu_upper_draws"].shape != (n_draws,):
+        raise ValueError(
+            f"{path}: bnd_nu_upper_draws has shape {arrays['bnd_nu_upper_draws'].shape}, "
+            f"expected ({n_draws},)"
+        )
+    lower = np.asarray(arrays["bnd_nu_lower_draws"], dtype=np.float64)
+    if "bnd_kind" in arrays:
+        kind_names = tuple(str(n) for n in np.asarray(arrays["bnd_kind_names"]).reshape(-1))
+        kind = np.asarray(arrays["bnd_kind"], dtype=np.int64)
+        if lower.ndim != 2 or lower.shape != (n_draws, len(kind_names)):
+            raise ValueError(
+                f"{path}: bnd_nu_lower_draws has shape {lower.shape}, expected "
+                f"({n_draws}, {len(kind_names)}) (draws by kinds)"
+            )
+        if kind.shape != (n_rows,):
+            raise ValueError(f"{path}: bnd_kind has shape {kind.shape}, expected ({n_rows},)")
+        if n_rows and (kind.min() < 0 or kind.max() >= len(kind_names)):
+            raise ValueError(f"{path}: bnd_kind is outside the {len(kind_names)} kinds")
+    else:
+        # Version 1: one lower excess shared by every "at least" row.
+        if lower.shape != (n_draws,):
+            raise ValueError(
+                f"{path}: bnd_nu_lower_draws has shape {lower.shape}, expected ({n_draws},)"
+            )
+        lower = lower[:, None]
+        kind_names = (POOLED_KIND,)
+        kind = np.zeros(n_rows, dtype=np.int64)
+    side_pos = np.asarray(arrays["bnd_side_pos"], dtype=np.int64)
+    direction = np.asarray(arrays["bnd_dir"], dtype=np.int64)
+    sd = np.asarray(arrays["bnd_sd"], dtype=np.float64)
+    log_x = np.asarray(arrays["bnd_log_x"], dtype=np.float64)
+    c_mean = np.asarray(arrays["bnd_c_mean"], dtype=np.float64)
+    if n_rows and (side_pos.min() < 0 or side_pos.max() >= n_sides):
+        raise ValueError(f"{path}: bnd_side_pos is outside the {n_sides} sides")
+    if not np.all(np.isin(direction, (-1, 1))):
+        raise ValueError(f"{path}: bnd_dir must be +1 (at least) or -1 (up to)")
+    if not (np.all(np.isfinite(log_x)) and np.all(np.isfinite(c_mean)) and np.all(sd > 0)):
+        raise ValueError(f"{path}: bound rows have a non-finite figure or offset, or sd <= 0")
+    if not np.all(np.isfinite(loadings)):
+        raise ValueError(f"{path}: bnd_c_loadings contain non-finite values")
+    return NeutralBounds(
+        side_pos,
+        log_x,
+        direction,
+        c_mean,
+        loadings,
+        sd,
+        np.asarray(arrays["bnd_nu_upper_draws"], dtype=np.float64),
+        lower,
+        kind,
+        kind_names,
     )
 
 
@@ -348,11 +530,90 @@ def shared_error_summary(
     }
 
 
+def _bound_rows_by_battle(
+    neutral: NeutralDraws,
+    kept: np.ndarray,
+    in_scope: np.ndarray,
+    mode: str,
+    stats: LikelihoodStats,
+) -> dict[int, BoundRows]:
+    """Group the exported bound rows of bound-only sides by battle.
+
+    Rows on a side that has a point row, or whose side is out of scope, are
+    dropped (counted in ``stats``): the point likelihood already speaks for the
+    first, and this change conditions bound-only sides.
+
+    Args:
+        neutral: The loaded file.
+        kept: Per file side, whether it has a point likelihood and is in scope.
+        in_scope: Per file side, whether it exists in the database now.
+        mode: ``'exgaussian'`` or ``'censored'``.
+        stats: Updated with the excess model and the conditioned sides.
+
+    Returns:
+        Battle id to its bound rows (``local`` is set later by ``build_design``).
+
+    Raises:
+        ValueError: In ``exgaussian`` mode, if a direction with rows has no
+            finite positive excess mean in the file.
+    """
+    rows = neutral.bounds
+    if rows is None or rows.side_pos.size == 0:
+        return {}
+    use = in_scope[rows.side_pos] & ~kept[rows.side_pos]
+    stats.bound_rows_dropped = int((~use).sum())
+    if mode == "exgaussian":
+        used = use & (rows.direction > 0)
+        used_kinds = np.unique(rows.kind[used])
+        checks: list[tuple[str, np.ndarray]] = []
+        if np.any(use & (rows.direction < 0)):
+            checks.append(("up to", rows.nu_upper_draws))
+        # Only a kind that has rows needs a usable excess; a kind with none may be NaN.
+        checks.extend(
+            (f"at least ({rows.kind_names[int(k)]})", rows.nu_lower_draws[:, int(k)])
+            for k in used_kinds
+        )
+        for name, draws in checks:
+            if not (np.all(np.isfinite(draws)) and np.all(draws > 0)):
+                raise ValueError(
+                    f"neutral draws of run {neutral.run_id} have '{name}' rows but no usable "
+                    "excess draws (reconcile ran bound_likelihood: censored?). Re-run reconcile "
+                    "with exgaussian bounds, or set bound_likelihood_in_impute: censored."
+                )
+    stats.bound = BoundModel(mode, rows.nu_upper_draws, rows.nu_lower_draws, rows.kind_names)
+    lo, hi = np.quantile(neutral.draws, _REFERENCE_QUANTILES, axis=0)
+    by_battle: dict[int, list[int]] = defaultdict(list)
+    for r in np.flatnonzero(use):
+        by_battle[int(neutral.battle_id[rows.side_pos[r]])].append(int(r))
+    shifted = stats.shared is not None
+    out: dict[int, BoundRows] = {}
+    for battle_id, picks in by_battle.items():
+        idx = np.array(picks)
+        pos = rows.side_pos[idx]
+        out[battle_id] = BoundRows(
+            side_ids=tuple(int(neutral.side_id[p]) for p in pos),
+            z=rows.log_x[idx] - rows.c_mean[idx],
+            # z = log X - c, so its response to the shared parameters is minus c's.
+            z_loading=-rows.c_loadings[idx] if shifted else None,
+            direction=rows.direction[idx].astype(np.int64),
+            sd=rows.sd[idx],
+            ref_lo=lo[pos],
+            ref_hi=hi[pos],
+            kind=rows.kind[idx],
+            kind_names=rows.kind_names,
+        )
+    stats.bound_conditioned_side_ids = frozenset(
+        s for rows_ in out.values() for s in rows_.side_ids
+    )
+    return out
+
+
 def likelihoods_from_draws(
     neutral: NeutralDraws,
     in_scope_side_ids: set[int],
     *,
     propagate_shared: bool = True,
+    bound_mode: str = "exgaussian",
 ) -> tuple[list[BattleLikelihood], LikelihoodStats]:
     """Build one likelihood per battle from the neutral fit's exported likelihood.
 
@@ -365,11 +626,21 @@ def likelihoods_from_draws(
             back to independent battles, logging
             ``impute_shared_error_not_propagated``, when the file's parameters do
             not vary.
+        bound_mode: ``exgaussian`` (reconcile's soft bound), ``censored`` (hard
+            censoring, the sensitivity variant) or ``off`` (ignore bounds, as
+            before the bound export).
 
     Returns:
         The likelihoods and the counts; ``stats.bound_only_side_ids`` has the
-        sides the file lists without a point row.
+        sides the file lists without a point row. A battle whose only
+        information is bound rows still gets an entry, with no observed side.
+
+    Raises:
+        ValueError: If ``bound_mode`` is not one of the three, or (exgaussian)
+            the file lacks usable excess draws for a direction it has rows in.
     """
+    if bound_mode not in BOUND_MODES:
+        raise ValueError(f"bound_mode must be one of {BOUND_MODES}, got {bound_mode!r}")
     if (
         neutral.lik_mean is None
         or neutral.lik_sd is None
@@ -397,15 +668,26 @@ def likelihoods_from_draws(
     if stats.shared is None:
         logger.warning("impute_shared_error_not_propagated", reason=stats.shared_reason)
 
+    bounds_by_battle: dict[int, BoundRows] = {}
+    if bound_mode != "off":
+        if neutral.bnd_version is None:
+            logger.warning(
+                "impute_bound_rows_absent",
+                hint="the draws file has no bnd_* keys (written before the bound export); "
+                "bounds are ignored as before. Re-run reconcile to condition on them.",
+            )
+        else:
+            bounds_by_battle = _bound_rows_by_battle(neutral, kept, in_scope, bound_mode, stats)
+
     columns_by_battle: dict[int, list[int]] = defaultdict(list)
     for column in kept_rows:
         columns_by_battle[int(neutral.battle_id[column])].append(int(column))
 
     out: list[BattleLikelihood] = []
-    for battle_id in sorted(columns_by_battle):
-        columns = columns_by_battle[battle_id]
+    for battle_id in sorted(set(columns_by_battle) | set(bounds_by_battle)):
+        columns = columns_by_battle.get(battle_id, [])
         sd = neutral.lik_sd[columns]
-        shift = neutral.lik_loadings[columns] if stats.shared is not None else None
+        shift = neutral.lik_loadings[columns] if stats.shared is not None and columns else None
         out.append(
             BattleLikelihood(
                 battle_id,
@@ -414,6 +696,7 @@ def likelihoods_from_draws(
                 np.diag(1.0 / sd**2),
                 "reconcile",
                 shift,
+                bounds_by_battle.get(battle_id),
             )
         )
     return out, stats

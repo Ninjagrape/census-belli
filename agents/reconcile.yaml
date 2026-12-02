@@ -278,6 +278,10 @@ params:
   # says only that the truth lies on one side and lets the level drift.
   bound_likelihood: exgaussian        # 'censored' or 'exgaussian'
   bound_excess_prior_sd: 0.5
+  # Give "at least X" rows one excess per bound kind (stated floor, derived
+  # partial sum) instead of one shared lambda_lower. A kind with no row gets no
+  # parameter; lambda_upper stays one. false reproduces the single lambda_lower.
+  bound_excess_by_kind: true
 
   # ── latent side-strength prior ────────────────────────────────────────────
   # Troops are era-structured (P1): the side prior carries era means, a shared

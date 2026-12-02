@@ -63,6 +63,7 @@ from pipeline.extractors import (
     write_battle_isolated,
 )
 from pipeline.extractors.article import DEFAULT_MAX_PASSAGE_CHARS
+from pipeline.extractors.derived_sum import log_tally, reset_tally
 from pipeline.extractors.infobox import parse_article_infobox_parts
 from pipeline.extractors.outcome import (
     OUTCOME_LEAD_MAX_CHARS,
@@ -1110,6 +1111,7 @@ def run(spec: dict[str, Any], context: StageContext | None = None) -> StageOutco
         )
         return None
 
+    reset_tally()
     service = _build_service(spec, ctx)
     outcome_pass = _build_outcome_pass(spec, ctx)
     merged: list[BattleExtraction] = []
@@ -1205,6 +1207,7 @@ def run(spec: dict[str, Any], context: StageContext | None = None) -> StageOutco
         outcome = StageOutcome(deferred_requests=deferred, batch_file=batch_file)
 
     flagged = [b for b in merged if b.needs_review]
+    log_tally()
     logger.info(
         "extract_complete",
         battles=len(merged),

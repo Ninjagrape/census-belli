@@ -1798,8 +1798,9 @@ def _bound_excess_stats(
 
     Returns:
         ``{"upper": ..., "lower": ...}`` for the rates the model built, each
-        with posterior ``mean``, ``sd`` and ``contraction``. Empty under
-        censored bounds.
+        with posterior ``mean``, ``sd`` and ``contraction``. A per-kind
+        ``lambda_lower`` gives one entry per kind instead, keyed ``"lower:<kind>"``
+        (``lower:stated``, ``lower:derived_partial``). Empty under censored bounds.
     """
     # sd of HalfNormal(sigma) is sigma * sqrt(1 - 2 / pi).
     prior_sd = priors.bound_excess_prior_sd * math.sqrt(1.0 - 2.0 / math.pi)
@@ -1809,13 +1810,33 @@ def _bound_excess_stats(
         if name not in idata.posterior.data_vars:
             continue
         samples = _pooled(idata, name)
-        posterior_sd = float(np.std(samples))
-        stats[direction] = {
-            "mean": _finite(float(np.mean(samples))),
-            "sd": _finite(posterior_sd),
-            "contraction": _contraction_value(posterior_sd, prior_sd),
-        }
+        if samples.ndim == 1:
+            stats[direction] = _excess_entry(samples, prior_sd)
+            continue
+        # A per-kind parameter has a trailing kind axis. np.std over the whole
+        # array would pool the kinds into one spread, so each is summarised alone.
+        labels = _coord_labels(idata, "bound_kind")
+        for column, label in enumerate(labels):
+            stats[f"{direction}:{label}"] = _excess_entry(samples[:, column], prior_sd)
     return stats
+
+
+def _excess_entry(samples: np.ndarray, prior_sd: float) -> dict[str, float | None]:
+    """Mean, sd and contraction of one scalar excess parameter's draws.
+
+    Args:
+        samples: ``(n_draws,)`` draws of one ``lambda_*`` parameter.
+        prior_sd: The prior's sd.
+
+    Returns:
+        ``mean``, ``sd`` and ``contraction``.
+    """
+    posterior_sd = float(np.std(samples))
+    return {
+        "mean": _finite(float(np.mean(samples))),
+        "sd": _finite(posterior_sd),
+        "contraction": _contraction_value(posterior_sd, prior_sd),
+    }
 
 
 def _contraction_value(posterior_sd: float, prior_sd: float) -> float | None:

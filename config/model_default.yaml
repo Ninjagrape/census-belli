@@ -104,9 +104,11 @@ design:
 parallel_fits: 3
 
 sampler:
-  # 1500 + 1500 per chain: the skill vector is non-centred, so ESS for the
-  # weakest general (one battle, wide posterior) is the binding constraint.
-  draws: 3000
+  # 2500 draws + 1500 tune per chain: the skill vector is non-centred, so ESS
+  # for the weakest general (one battle, wide posterior) is the binding
+  # constraint; 2500 keeps the projected minimum bulk ESS above the 800 floor
+  # (run 293's ESS ratio projects ~839 at 2000).
+  draws: 2500
   tune: 1500
   chains: 4
   # nutpie ignores this (PyMC 5.28 does not forward it); chains already run on

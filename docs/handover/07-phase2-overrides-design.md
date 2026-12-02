@@ -26,6 +26,15 @@ What a future session would otherwise get wrong:
 - Extract writes records carrying an override last, so a second record for
   the same battle cannot overwrite it.
 
+**`troop_report_drop` (refit 15 design).** An extract-stage entry with target
+`{battle, side, report}` and no `value` or `scope` removes one extracted troop
+figure. `report` is the figure's extracted context, matched casefolded and
+exact among the side's non-derived rows of any branch; exactly one row must
+match (0 or 2+ is an unmatched entry) and it must not be a component of the
+side's derived total. A side left with no troop rows gets its `troop_total`
+gap back, so classify and impute treat it as missing. Drops run before any
+`troop_strength` entry. The override file is the audit trail.
+
 **`battle_split` (2026-10-22).** One article that describes several battles
 (Jena-Auerstedt) is split by an extract-stage entry whose value lists >= 2
 parts `{key, name, heading}`. Extract writes one battle per part, keyed

@@ -262,7 +262,8 @@ def drop_orphan_parenthetical_rows(reports: list[Report], counts: ReconcileCount
 
     A context such as "(3,000 crossed)" has no outside figure to compare with, so
     the row is dropped only when the same source states a larger figure for the
-    same side.
+    same side in a different context; the other end of a range sharing the row's
+    own context is not such a figure.
 
     Args:
         reports: Troop reports that already passed the per-row rules.
@@ -271,20 +272,27 @@ def drop_orphan_parenthetical_rows(reports: list[Report], counts: ReconcileCount
     Returns:
         The reports in their original order, minus the orphans.
     """
-    largest: dict[tuple[int, SourceKey], float] = defaultdict(float)
+    by_key: dict[tuple[int, SourceKey], list[Report]] = defaultdict(list)
     for r in reports:
-        key = (r.side_id, r.source_key)
-        largest[key] = max(largest[key], r.reported_value)
+        by_key[(r.side_id, r.source_key)].append(r)
     kept: list[Report] = []
     for r in reports:
         inside, outside = _split_parenthetical(r.extracted_context)
-        if (
-            r.reported_value in inside
-            and not outside
-            and largest[(r.side_id, r.source_key)] > r.reported_value
-        ):
-            counts.excluded_parenthetical_subfigure += 1
-            continue
+        if r.reported_value in inside and not outside:
+            # A row sharing the context is the other end of the same stated
+            # range ("(20,000-30,000)"), not a larger figure the bracketed one
+            # belongs to.
+            larger = max(
+                (
+                    o.reported_value
+                    for o in by_key[(r.side_id, r.source_key)]
+                    if o.extracted_context != r.extracted_context
+                ),
+                default=0.0,
+            )
+            if larger > r.reported_value:
+                counts.excluded_parenthetical_subfigure += 1
+                continue
         kept.append(r)
     return kept
 

@@ -239,6 +239,7 @@ def _build_likelihoods(
         neutral,
         {s.side_id for s in sides},
         propagate_shared=ip.propagate_shared_error,
+        bound_mode=ip.bound_likelihood_in_impute,
     )
     counts.sides_stale_in_draws = stats.stale_sides
     _count_missing_by_cause(conn, sides, liks, stats, counts)
@@ -255,7 +256,9 @@ def _count_missing_by_cause(
     """Count the sides without a likelihood by why, and log them.
 
     A side is missing only if it has no point row. ``bound_only`` sides are in
-    reconcile's fit with bound rows alone; ``no_reports`` have no ``troop_reports``
+    reconcile's fit with bound rows alone (their imputed totals are conditioned
+    on those bounds unless ``bound_likelihood_in_impute`` is ``off``; the count
+    of those is ``sides_bound_conditioned``); ``no_reports`` have no ``troop_reports``
     row at all; ``other`` have reports that reconcile's load filters excluded
     (a branch that is not a total, an implausible figure, a population count).
 
@@ -272,6 +275,8 @@ def _count_missing_by_cause(
     for side_id in missing:
         if side_id in stats.bound_only_side_ids:
             counts.sides_missing_bound_only += 1
+            if side_id in stats.bound_conditioned_side_ids:
+                counts.sides_bound_conditioned += 1
         elif side_id in with_reports:
             counts.sides_missing_other += 1
         else:
@@ -279,6 +284,8 @@ def _count_missing_by_cause(
     logger.info(
         "impute_missing_sides_by_cause",
         bound_only=counts.sides_missing_bound_only,
+        bound_conditioned=counts.sides_bound_conditioned,
+        bound_rows_dropped=stats.bound_rows_dropped,
         no_reports=counts.sides_missing_no_reports,
         other=counts.sides_missing_other,
         kept=len(kept),
@@ -421,6 +428,16 @@ def _fit_and_write(
         shared=shared,
         smc=plan,
     )
+    if rounds.bound_summary is not None:
+        # The reporter reads the mode and count back from model_runs.diagnostics to
+        # pick its bound-only wording.
+        diagnostics["bound_sides"] = {
+            **rounds.bound_summary,
+            "mode": ip.bound_likelihood_in_impute,
+            "bound_conditioned": counts.sides_bound_conditioned,
+        }
+        if "smc" in diagnostics:
+            diagnostics["smc"]["bound_sides"] = diagnostics["bound_sides"]
     if plan is not None and rounds.smc_stats is not None:
         diagnostics["smc"].update(rounds.smc_stats.summary(len(plan.battles)))
         if diagnostics["smc"]["cap_hit_battle_rate"] > ip.smc_cap_hit_battle_limit:
@@ -476,6 +493,7 @@ def _fit_and_write(
         shared_error=shared_error_summary(shared, reason, rounds.theta_index),
         missing_by_cause=_missing_by_cause(counts),
         smc=diagnostics.get("smc"),
+        bound_sides=diagnostics.get("bound_sides"),
     )
     counts.sides_imputed = int(rounds.is_imputed.sum())
     return diagnostics
@@ -485,6 +503,7 @@ def _missing_by_cause(counts: ImputeCounts) -> dict[str, int]:
     """The sides without a likelihood, by cause, for the gate report."""
     return {
         "bound_only": counts.sides_missing_bound_only,
+        "bound_conditioned": counts.sides_bound_conditioned,
         "no_reports": counts.sides_missing_no_reports,
         "other": counts.sides_missing_other,
     }
@@ -557,7 +576,9 @@ def _run_body(
         return
 
     likelihoods, reconcile_run_id, likelihood_stats = _build_likelihoods(conn, ip, sides, counts)
-    design = build_design(sides, likelihoods, priors, ip.outcome_conditioning)
+    design = build_design(
+        sides, likelihoods, priors, ip.outcome_conditioning, bound=likelihood_stats.bound
+    )
     counts.sides_observed = design.n_observed
     if design.n_observed == 0:
         logger.warning("impute_no_observed_sides", hint="nothing to condition on; writing nothing")

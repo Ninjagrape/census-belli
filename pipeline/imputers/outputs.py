@@ -161,6 +161,7 @@ def write_gate_report(
     shared_error: dict[str, object] | None = None,
     missing_by_cause: dict[str, int] | None = None,
     smc: dict[str, object] | None = None,
+    bound_sides: dict[str, object] | None = None,
 ) -> Path:
     """Write the gate report under the scale directory.
 
@@ -175,6 +176,8 @@ def write_gate_report(
             reconcile error was propagated, with the diagnostics.
         missing_by_cause: Sides without a likelihood, by cause.
         smc: Outcome-conditioned imputation summary (acceptance counters, cap hits).
+        bound_sides: Report-only diagnostics of the bound conditioning (also under
+            ``smc.bound_sides`` when the run is outcome-conditioned).
 
     Returns:
         The scale-level report path.
@@ -191,6 +194,8 @@ def write_gate_report(
         report["missing_by_cause"] = missing_by_cause
     if smc is not None:
         report["smc"] = smc
+    if bound_sides is not None:
+        report["bound_sides"] = bound_sides
     text = json.dumps(report, indent=2, sort_keys=True, default=_json_default)
     scale_dir = root / scale
     scale_dir.mkdir(parents=True, exist_ok=True)

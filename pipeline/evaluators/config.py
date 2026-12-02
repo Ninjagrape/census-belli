@@ -34,6 +34,8 @@ class EvaluateParams:
         held_out_folds: Number of cross-validation folds.
         cv_rounds: Imputed rounds per fold fit.
         eval_draws: Sampler draws per chain for evaluation fits.
+        eval_tune: Tuning steps per chain for evaluation fits; None inherits the
+            model's tune.
         eval_min_ess_bulk: Bulk ESS floor of evaluation fits. Evaluation fits
             use the lower of this and the model's ``min_ess_bulk``.
         calibration_bins: Equal-width bins of the calibration table.
@@ -74,6 +76,7 @@ class EvaluateParams:
     allow_cv_leak_substantive: bool = False
     cv_reimpute: bool = True
     parallel_fits: int = 1
+    eval_tune: int | None = None
 
     @classmethod
     def from_mapping(cls, params: Mapping[str, Any]) -> EvaluateParams:
@@ -117,6 +120,7 @@ class EvaluateParams:
             allow_cv_leak_substantive=bool(params.get("allow_cv_leak_substantive", False)),
             cv_reimpute=bool(params.get("cv_reimpute", True)),
             parallel_fits=max(1, int(params.get("parallel_fits", 1))),
+            eval_tune=None if params.get("eval_tune") is None else int(params["eval_tune"]),
         )
         out._validate()
         return out
@@ -137,16 +141,19 @@ class EvaluateParams:
                 raise ValueError(f"{name} must be at least {floor}, got {value}")
         if self.min_top_overlap > self.top_n:
             raise ValueError("min_top_overlap cannot exceed top_n")
+        if self.eval_tune is not None and self.eval_tune < 1:
+            raise ValueError(f"eval_tune must be at least 1 when set, got {self.eval_tune}")
 
 
 def load_eval_model_params(evaluate_params: EvaluateParams) -> ModelParams:
     """Model parameters for evaluation fits.
 
     Loads the model stage's spec so evaluation fits use the published run's
-    priors, thresholds and sampler, then lowers the draws to ``eval_draws`` and
-    lowers the bulk ESS floor to ``eval_min_ess_bulk``, never raising it above
-    the model's (evaluation fits are compared, not published). ``max_rhat`` and
-    ``max_divergences`` stay the model's.
+    priors, thresholds and sampler, then lowers the draws to ``eval_draws`` and,
+    when set, the tune to ``eval_tune``; and lowers the bulk ESS floor to
+    ``eval_min_ess_bulk``, never raising it above the model's (evaluation fits
+    are compared, not published). ``max_rhat`` and ``max_divergences`` stay the
+    model's.
 
     Args:
         evaluate_params: The evaluate stage's parameters.
@@ -167,7 +174,8 @@ def load_eval_model_params(evaluate_params: EvaluateParams) -> ModelParams:
             f"evaluate validates the primary ranking only: scale must be "
             f"{PRIMARY_SCALE!r}, got {mp.scale!r}"
         )
-    sampler = dataclasses.replace(mp.sampler, draws=evaluate_params.eval_draws)
+    tune = mp.sampler.tune if evaluate_params.eval_tune is None else evaluate_params.eval_tune
+    sampler = dataclasses.replace(mp.sampler, draws=evaluate_params.eval_draws, tune=tune)
     return dataclasses.replace(
         mp, sampler=sampler, min_ess_bulk=min(mp.min_ess_bulk, evaluate_params.eval_min_ess_bulk)
     )

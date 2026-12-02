@@ -10,7 +10,13 @@ import pytest
 from sqlalchemy import create_engine, text
 from structlog.testing import capture_logs
 
-from pipeline.reporters.coverage import CoverageStats, EraCount, TroopEra, _troop_slot
+from pipeline.reporters.coverage import (
+    CoverageStats,
+    EraCount,
+    TroopEra,
+    _bound_impute_mode,
+    _troop_slot,
+)
 from pipeline.reporters.coverage_check import differences, used_counts
 from pipeline.reporters.coverage_panels import build_panels
 from pipeline.reporters.coverage_series import TimelineBin, guarded
@@ -240,3 +246,53 @@ def test_guarded_logs_and_returns_the_default_on_a_database_error() -> None:
     assert value == ()
     event = next(e for e in logs if e["event"] == "report_coverage_unavailable")
     assert event["query"] == "missing_table" and event["error"]
+
+
+_SOFT = "with the bound-only total following reconcile's soft-bound model"
+_CENSORED = "following a censored-normal likelihood"
+_OFF = "like a side with no report, without using the bound."
+
+
+def test_bound_only_wording_follows_the_impute_runs_bound_mode() -> None:
+    eras = (TroopEra("ancient", 2, 1, 1, bound_only=1),)
+
+    soft = _joined(CoverageStats(troop_eras=eras, bound_impute_mode="exgaussian"))
+    censored = _joined(CoverageStats(troop_eras=eras, bound_impute_mode="censored"))
+    off = _joined(CoverageStats(troop_eras=eras, bound_impute_mode=None))
+
+    assert _SOFT in soft and _CENSORED not in soft and _OFF not in soft
+    assert _CENSORED in censored and _SOFT not in censored and _OFF not in censored
+    assert _OFF in off and _SOFT not in off and _CENSORED not in off
+
+
+class _Result:
+    def __init__(self, row: tuple[object, object] | None) -> None:
+        self._row = row
+
+    def first(self) -> tuple[object, object] | None:
+        return self._row
+
+
+class _Conn:
+    def __init__(self, row: tuple[object, object] | None) -> None:
+        self._row = row
+
+    def execute(self, *_: object) -> _Result:
+        return _Result(self._row)
+
+
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        (("exgaussian", 4), "exgaussian"),
+        (("censored", 1), "censored"),
+        (("exgaussian", 0), None),
+        (("off", 3), None),
+        ((None, None), None),
+        (None, None),
+    ],
+)
+def test_impute_bound_mode_is_read_from_the_run_and_needs_conditioned_sides(
+    row: tuple[object, object] | None, expected: str | None
+) -> None:
+    assert _bound_impute_mode(_Conn(row)) == expected  # type: ignore[arg-type]

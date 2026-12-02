@@ -28,6 +28,7 @@ kind                    stage     target keys                value
 ``battle_date``         extract   battle                     {start, end|null, precision}
 ``side_polity``         extract   battle, side               non-empty str
 ``battle_split``        extract   battle                     list of >= 2 {key, name, heading}
+``troop_report_drop``   extract   battle, side, report       none (no value or scope), see below
 ``troop_strength``      extract   battle, side               {point|low+high, scope}, see below
 ``commander_link``      resolve   battle, side, mention      Q-id or the string ``none``
 ``general_merge``       resolve   general                    Q-id (the survivor)
@@ -74,6 +75,15 @@ counts, and a people count is not an army::
     scope: deployed
     value: {point: 50000}
     value: {low: 40000, high: 60000}
+
+``troop_report_drop`` entries carry no ``value`` and no ``scope``: the entry drops
+one troop figure the extract stage read from an infobox. ``report`` is that
+figure's extracted context (casefolded, exact match), so two drops on one side
+have distinct targets. A report that is a component of a derived total cannot
+be dropped; the drop is applied before any ``troop_strength`` entry::
+
+    target: {battle: Battle_of_Caesarea_654-cf9a92d235, side: Byzantine Empire,
+             report: "Fewer than 100,000"}
 
 ``battle_date`` values: when ``start`` and ``end`` are both plain ``YYYY-MM-DD``
 dates the loader requires ``start <= end``. Any other text (``c. 1812``, a year
@@ -146,7 +156,14 @@ logger = structlog.get_logger()
 DEFAULT_PATH: Final[Path] = Path(__file__).resolve().parents[1] / "config" / "overrides.yaml"
 
 KINDS_BY_STAGE: Final[dict[str, tuple[str, ...]]] = {
-    "extract": ("outcome", "battle_date", "side_polity", "battle_split", "troop_strength"),
+    "extract": (
+        "outcome",
+        "battle_date",
+        "side_polity",
+        "battle_split",
+        "troop_report_drop",
+        "troop_strength",
+    ),
     "resolve": ("commander_link", "general_merge"),
     "classify": ("battle_type", "attribution"),
 }
@@ -160,6 +177,7 @@ _TARGET_KEYS: Final[dict[str, tuple[str, ...]]] = {
     "battle_date": ("battle",),
     "side_polity": ("battle", "side"),
     "battle_split": ("battle",),
+    "troop_report_drop": ("battle", "side", "report"),
     "troop_strength": ("battle", "side"),
     "commander_link": ("battle", "side", "mention"),
     "general_merge": ("general",),
@@ -171,6 +189,8 @@ _ENTRY_KEYS: Final[frozenset[str]] = frozenset(
     {"id", "kind", "target", "value", "source", "note", "reviewed"}
 )
 _SCOPED_ENTRY_KEYS: Final[frozenset[str]] = frozenset({"scope"})
+# Kinds whose target is the whole instruction: no ``value`` key at all.
+_VALUE_FREE_KINDS: Final[frozenset[str]] = frozenset({"troop_report_drop"})
 _ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^ov-\d{4}$")
 _QID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^Q[1-9]\d*$")
 _SCHEMA_PATH: Final[Path] = Path(__file__).resolve().parents[1] / "config" / "schema.sql"
@@ -551,15 +571,22 @@ def _validate_reviewed(label: str, raw: Any) -> tuple[str, str]:
     return by, _date_text(label, "reviewed.on", reviewed["on"])
 
 
+def _expected_entry_keys(kind: Any) -> frozenset[str]:
+    """The exact key set an entry of this kind carries."""
+    if kind == "troop_strength":
+        return _ENTRY_KEYS | _SCOPED_ENTRY_KEYS
+    if kind in _VALUE_FREE_KINDS:
+        return _ENTRY_KEYS - {"value"}
+    return _ENTRY_KEYS
+
+
 def _validate_entry(index: int, raw: Any, seen_ids: set[str]) -> OverrideEntry:
     label = f"entry #{index}"
     if not isinstance(raw, dict):
         raise _fail(label, "must be a mapping")
     if isinstance(raw.get("id"), str):
         label = raw["id"]
-    expected = (
-        _ENTRY_KEYS | _SCOPED_ENTRY_KEYS if raw.get("kind") == "troop_strength" else _ENTRY_KEYS
-    )
+    expected = _expected_entry_keys(raw.get("kind"))
     if set(raw) != expected:
         raise _fail(
             label,
@@ -580,7 +607,9 @@ def _validate_entry(index: int, raw: Any, seen_ids: set[str]) -> OverrideEntry:
     if not isinstance(raw["note"], str):
         raise _fail(label, "note must be a string")
     target = _validate_target(label, kind, raw["target"])
-    value = _validate_value(label, kind, target, raw["value"])
+    value = (
+        None if kind in _VALUE_FREE_KINDS else _validate_value(label, kind, target, raw["value"])
+    )
     scope = _validate_troop_scope(label, raw["scope"]) if kind == "troop_strength" else None
     reviewed_by, reviewed_on = _validate_reviewed(label, raw["reviewed"])
     return OverrideEntry(

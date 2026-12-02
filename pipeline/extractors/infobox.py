@@ -32,6 +32,14 @@ import structlog
 from bs4 import BeautifulSoup
 
 from pipeline.extractors.dates import parse_date_text
+from pipeline.extractors.derived_sum import (
+    GAP_FORMATIONS,
+    Component,
+    components_of,
+    derived_totals,
+    lone_survivor,
+    record,
+)
 from pipeline.extractors.infobox_html import find_infobox_table, html_infobox_fields
 from pipeline.extractors.links import CommanderLink, commander_wikilinks, titles_in_item
 from pipeline.extractors.records import (
@@ -51,14 +59,20 @@ from pipeline.extractors.split import (
     split_raw_lines,
 )
 from pipeline.extractors.textnorm import (
+    MIN_SUMMED_HEADCOUNT,
     Quantity,
+    alternative_comparator,
+    bracketed_contingent_label,
     classify_figure,
+    count_unquantified_formations,
     infer_casualty_type,
     is_equipment_count,
     is_labelled_figure,
+    is_non_combatant_figure,
     is_orphan_figure,
     is_personnel_count,
     is_support_arm,
+    is_unit_count,
     parse_quantities,
     split_list_items,
     strip_markup,
@@ -86,9 +100,9 @@ logger = structlog.get_logger()
 # default, because a sentence carries no field semantics.
 INFOBOX_STRENGTH_DEFAULT_SCOPE: Final[str] = "engaged"
 
-# A component below this is far likelier a count of guns, ships or animals
-# than of men, so it is kept as a report but never summed into a derived total.
-_MIN_SUMMED_HEADCOUNT: Final[float] = 100.0
+# A component below MIN_SUMMED_HEADCOUNT is far likelier a count of guns, ships
+# or animals than of men, so it is kept as a report but never summed into a
+# derived total.
 
 
 @dataclass(frozen=True)
@@ -505,77 +519,6 @@ def _classified_branch(
     return quantity.branch, equipment
 
 
-def _derived_total(
-    reports: list[TroopReport],
-    unsafe: set[int],
-    support: set[int],
-    side_label: str,
-    provenance: Provenance,
-) -> TroopReport | None:
-    """Sum a side's components into one lower-bound total when it has none.
-
-    Components may be incomplete, so the sum is a lower bound and is marked
-    as derived in ``extracted_context``. Contingents and arms of service are
-    separate partitions of the same side, so each is summed on its own and the
-    larger wins; adding both would count the same men twice. Within the arms
-    partition only the largest figure per arm is used, because "8,050 gunners
-    and engineers" and a nested "7,232 gunners" describe overlapping men.
-
-    Only figures that count people are summed. Equipment, animals and
-    aircraft are excluded, and a figure under the headcount floor is summed
-    only when its own words name personnel ("50 cavalry", "30 engineers").
-    Engineers, sappers, pioneers, miners and signallers are an arm of service
-    even though their stored branch is ``other``, so they join the arms
-    partition under one key.
-
-    Args:
-        reports: The side's reports, none of which is a total.
-        unsafe: Indexes into ``reports`` that must not be summed: equipment
-            counts, figures behind a label that may name a phase or date, and
-            numbers too small to be a headcount.
-        support: Indexes into ``reports`` of support-arm figures (engineers,
-            sappers, ...) stored as ``other``, which count as an arm here.
-        side_label: The side the sum describes.
-        provenance: Where the figures came from.
-
-    Returns:
-        The derived report, or None when fewer than two components exist.
-    """
-    contingents: list[TroopReport] = []
-    arms: dict[str, TroopReport] = {}
-    for index, report in enumerate(reports):
-        if index in unsafe or report.is_upper_bound:
-            continue
-        arm = "engineers" if index in support and report.branch == "other" else report.branch
-        if arm == "other":
-            contingents.append(report)
-        elif arm != "total":
-            held = arms.get(arm)
-            if held is None or report.reported_value > held.reported_value:
-                arms[arm] = report
-
-    partitions = [contingents, list(arms.values())]
-    best = max(partitions, key=lambda part: sum(r.reported_value for r in part))
-    if len(best) < 2:
-        return None
-
-    scopes = {r.scope for r in best}
-    return TroopReport(
-        side_label=side_label,
-        reported_value=sum(r.reported_value for r in best),
-        provenance=provenance,
-        branch="total",
-        scope=scopes.pop() if len(scopes) == 1 else "unknown",
-        is_estimate=True,
-        is_lower_bound=True,
-        extracted_context=(
-            f"derived: sum of {len(best)} component figures, a lower bound "
-            "because components may be incomplete"
-        ),
-        page_or_section="infobox:derived_total",
-    )
-
-
 def _side_troop_reports(
     fields: list[tuple[str, str]],
     variant: InfoboxVariant,
@@ -593,18 +536,23 @@ def _side_troop_reports(
     Returns:
         One report per number found. Ranges yield two, flagged as bounds.
         Component and arm figures are never stored as ``total``. When a side
-        has no total but several components, one derived lower-bound total is
-        appended; when it has no total and a single component, that figure is
-        promoted to the total.
+        has no total but several components, derived total rows are appended
+        (see :mod:`pipeline.extractors.derived_sum`); when it has no total and
+        a single component, that figure is promoted to the total.
     """
     reports: list[TroopReport] = []
     equipment: set[int] = set()
     tiny: set[int] = set()
+    formations: set[int] = set()
     unsafe: set[int] = set()
     support: set[int] = set()
+    non_combatant: dict[int, str] = {}
+    comparators: dict[int, float] = {}
+    labels: dict[int, str] = {}
     phases: dict[int, tuple[str, str]] = {}
     explicit_totals: set[str] = set()
     has_orphan = False
+    unquantified_formations = False
 
     for field_name, value in fields:
         stem = _SIDE_SUFFIX_RE.match(field_name)
@@ -614,8 +562,9 @@ def _side_troop_reports(
         implied_branch = variant.strength_fields[stem_name]
 
         quantities = parse_quantities(value, default_scope=INFOBOX_STRENGTH_DEFAULT_SCOPE)
+        unquantified_formations |= count_unquantified_formations(value) > 0
         first_context = quantities[0].context if quantities else ""
-        for quantity in quantities:
+        for position, quantity in enumerate(quantities):
             branch, is_equipment = _classified_branch(
                 quantity,
                 implied_branch,
@@ -634,13 +583,31 @@ def _side_troop_reports(
             # 20,000", "Battle: 40,000"), and a tiny count is more likely guns
             # or animals than men; neither is safe to add into a total. A tiny
             # count whose own words name people is a small detachment.
-            is_tiny_count = quantity.value < _MIN_SUMMED_HEADCOUNT and not is_personnel_count(
-                quantity
-            )
+            small = quantity.value < MIN_SUMMED_HEADCOUNT
+            is_unit_figure = small and is_unit_count(quantity)
+            is_tiny_count = small and not is_unit_figure and not is_personnel_count(quantity)
             if is_tiny_count:
                 tiny.add(len(reports))
-            if is_equipment or is_labelled_figure(quantity) or is_tiny_count:
+            # "2 squadrons" is a count of formations, not men, so it is neither
+            # a headcount nor known-harmless: it blocks a closed sum. "5
+            # companies (approx. 200 men)" is harmless, its bracket restates it.
+            if is_unit_figure:
+                (tiny if _is_restated(quantities, position) else formations).add(len(reports))
+            # "Spanish (5,000)" names its own contingent, so it is safe to sum
+            # where "II Corps: 20,000" is not.
+            is_heading_labelled = is_labelled_figure(quantity) and not (
+                bracketed_contingent_label(quantity)
+            )
+            if is_equipment or is_heading_labelled or is_tiny_count or is_unit_figure:
                 unsafe.add(len(reports))
+            reason = is_non_combatant_figure(quantity, quantities)
+            if reason is not None:
+                non_combatant[len(reports)] = reason
+            if reason == "parenthetical_alternative":
+                comparator = alternative_comparator(quantity, quantities)
+                if comparator is not None:
+                    comparators[len(reports)] = comparator.value
+            labels[len(reports)] = _figure_label(quantity)
             has_orphan = has_orphan or is_orphan_figure(quantity)
             reports.append(
                 TroopReport(
@@ -668,9 +635,36 @@ def _side_troop_reports(
             side_label,
             provenance,
             may_derive=not has_orphan,
+            non_combatant=non_combatant,
+            labels=labels,
+            formations=formations,
+            comparators=comparators,
+            unquantified_formations=unquantified_formations,
         )
 
     return reports
+
+
+def _is_restated(quantities: list[Quantity], position: int) -> bool:
+    """Whether a bracketed larger figure on the same line follows this one.
+
+    Args:
+        quantities: The field's figures.
+        position: Index of the figure being judged.
+
+    Returns:
+        True for "5 companies (approx. 200 men)" and "1-2 legions (about
+        5,000-10,000 men)": a later bracketed figure restates it.
+    """
+    here = quantities[position]
+    return any(
+        after.context == here.context
+        and after.line == here.line
+        and after.pos > here.pos
+        and after.value > here.value
+        and bool(re.search(r"\([^)]*$", after.lead))
+        for after in quantities
+    )
 
 
 _PHASE_LEAD_ON_RE: Final = re.compile(r"^\W*on\s+", re.IGNORECASE)
@@ -731,6 +725,23 @@ def _demote_smaller_phase_totals(
                 reports[index].branch = "other"
 
 
+def _figure_label(quantity: Quantity) -> str:
+    """What a figure counts, in lowercase words, to spot a repeated contingent.
+
+    Args:
+        quantity: The parsed figure.
+
+    Returns:
+        The words after the number, or before it when there are none after.
+    """
+    # "1 FFF Battalion (350 men)" and "1 LRDG (76 men)" share the noun "men";
+    # the name before the bracket is what tells the contingents apart.
+    named = bracketed_contingent_label(quantity)
+    text = f"{named} {quantity.noun}" if named else (quantity.noun or quantity.lead)
+    words = re.findall(r"[a-z]+", text.lower())
+    return " ".join(w for w in words if w not in ("the", "of", "and"))
+
+
 def _complete_total(
     reports: list[TroopReport],
     equipment: set[int],
@@ -740,8 +751,13 @@ def _complete_total(
     provenance: Provenance,
     *,
     may_derive: bool,
+    non_combatant: dict[int, str] | None = None,
+    labels: dict[int, str] | None = None,
+    formations: set[int] | None = None,
+    comparators: dict[int, float] | None = None,
+    unquantified_formations: bool = False,
 ) -> None:
-    """Give a side without a total either a promoted lone figure or a derived sum.
+    """Give a side without a total either a promoted lone figure or derived totals.
 
     Args:
         reports: The side's reports, modified in place.
@@ -753,27 +769,149 @@ def _complete_total(
         provenance: Where the figures came from.
         may_derive: False when the field holds bare figures under headings
             the page dropped; their structure is unknown, so no sum is made.
+        non_combatant: Index of each figure that counts oarsmen, reserves,
+            civilians or a bracketed alternative, mapped to the reason. They
+            are left out of every sum and a lone survivor is promoted.
+        labels: What each figure counts, to spot a repeated contingent.
+        formations: Indexes of small counts of units ("2 squadrons"). They
+            are never promoted or summed, and unlike ``equipment`` they block
+            a closed sum, since the side may have more men than the rest shows.
+            A lone labelled or arm figure left beside them becomes a floor,
+            not a total; a bare unlabelled one keeps its point.
+        comparators: For each figure excluded as a parenthetical alternative,
+            the headcount it was judged an alternative to (for the log).
+        unquantified_formations: Whether the field names a formation ("1
+            brigade") that no figure measures, which the figure counts skip
+            over just as they skip a formation count in ``formations``.
     """
-    components = [r for i, r in enumerate(reports) if r.branch == "other" and i not in equipment]
+    skipped = equipment | (formations or set())
+    excluded = {i: why for i, why in (non_combatant or {}).items() if i not in skipped}
+    for index, why in excluded.items():
+        logger.info(
+            "infobox_non_combatant_excluded",
+            side=side_label,
+            reason=why,
+            value=reports[index].reported_value,
+            context=reports[index].extracted_context,
+        )
+        if why == "parenthetical_alternative":
+            logger.info(
+                "infobox_parenthetical_alternative_excluded",
+                battle=provenance.source_title,
+                side=side_label,
+                excluded=reports[index].reported_value,
+                comparator=(comparators or {}).get(index),
+                line=reports[index].extracted_context,
+            )
+    components = [
+        r
+        for i, r in enumerate(reports)
+        if r.branch == "other" and i not in skipped and i not in excluded
+    ]
     arms = [
         r
         for i, r in enumerate(reports)
-        if r.branch not in ("other", "total") and i not in equipment
+        if r.branch not in ("other", "total") and i not in skipped and i not in excluded
     ]
     lines = {(r.page_or_section, r.extracted_context) for r in components}
     # "50,000 French troops" on the French side is that side's own figure
     # even though a nationality was named; with nothing else to compare it to,
     # it is the unqualified figure for the side.
-    if len(lines) == 1 and not arms:
+    ambiguous = {i for i, why in excluded.items() if why == "reserve_ambiguous"}
+    # A bare "reserve" figure may have fought, so the one figure left is not
+    # known to be the whole side.
+    # A formation count ("2 divisions (~15,000)<br>1 brigade") means the side
+    # had more than the one figure shows; promoting a labelled survivor would
+    # call that an exact total, so it goes through the floor path instead.
+    # Ship counts are the fleet, not a sign that the land force had more men.
+    formations_present = unquantified_formations or any(
+        reports[i].branch != "naval" for i in (formations or set()) - set(excluded)
+    )
+    in_components = {id(r) for r in components}
+    labelled_survivor = any(
+        (labels or {}).get(i) for i, r in enumerate(reports) if id(r) in in_components
+    )
+    if (
+        len(lines) == 1
+        and not arms
+        and not ambiguous
+        and not (formations_present and labelled_survivor)
+    ):
+        if formations_present:
+            record("promotions_with_formations")
         for report in components:
             report.branch = "total"
         return
 
     if not may_derive:
         return
-    derived = _derived_total(reports, unsafe, support, side_label, provenance)
-    if derived is not None:
-        reports.append(derived)
+    figures, gap = components_of(
+        reports,
+        unsafe,
+        support,
+        set(excluded),
+        labels or {},
+        benign=equipment,
+        ambiguous=ambiguous,
+        formations=formations,
+    )
+    # A lone arm figure is left to reconcile's lone-branch promotion instead.
+    if (
+        formations_present
+        and len(figures) == 1
+        and figures[0].label
+        and not figures[0].arm
+        and figures[0].low >= MIN_SUMMED_HEADCOUNT
+    ):
+        gap = gap | {GAP_FORMATIONS}
+    if ambiguous and _reserves_dominate(reports, ambiguous, figures):
+        # "1,600-2,000 cavalry (reserves)" against 230 other men: a floor of
+        # the rest would be far too low and the reserves may well have fought,
+        # so the side is left to its own rows.
+        record("reserve_dominant_no_derived")
+        logger.info(
+            "infobox_reserve_dominant_no_derived",
+            battle=provenance.source_title,
+            side=side_label,
+            line=reports[min(ambiguous)].extracted_context,
+        )
+        return
+    survivor = lone_survivor(figures, gap, set(excluded))
+    if survivor is not None:
+        if survivor.arm:
+            # An arm-only figure under-counts the force. Reconcile's lone-branch
+            # promotion counts it with the under-count offset; a total here
+            # would skip that offset.
+            record("arm_survivors_left_to_reconcile")
+            return
+        record("promotions")
+        if formations_present:
+            record("promotions_with_formations")
+        for report in survivor.reports:
+            report.branch = "total"
+        return
+    reports.extend(derived_totals(figures, gap, side_label, provenance))
+
+
+def _reserves_dominate(
+    reports: list[TroopReport], ambiguous: set[int], figures: list[Component]
+) -> bool:
+    """Whether the bare "reserve" figures outweigh everything else on the side.
+
+    Args:
+        reports: The side's reports.
+        ambiguous: Indexes of the bare "reserve" figures set aside.
+        figures: The side's remaining components.
+
+    Returns:
+        True when the reserves' low figures exceed the sum of the rest.
+    """
+    reserves = sum(
+        reports[i].reported_value
+        for i in ambiguous
+        if reports[i].is_lower_bound or not reports[i].is_upper_bound
+    )
+    return reserves > sum(f.low for f in figures)
 
 
 def _side_casualty_reports(

@@ -587,6 +587,50 @@ def _promote_lone_branches(
     return promoted
 
 
+_DERIVED_PREFIX = "derived:"
+_DERIVED_CLOSED_PREFIX = "derived: closed sum"
+
+
+def bound_kind_of(extracted_context: str | None) -> str:
+    """Classify a bound row as a stated bound or an extractor-derived partial sum.
+
+    The extractor writes ``derived: partial sum ...`` on floors it built from the
+    infobox components it could read, and ``derived: closed sum ...`` on points and
+    range pairs; older data wrote ``derived: sum of N component figures, a lower
+    bound``, which is also a partial sum. Every other bound is the source's own.
+
+    Args:
+        extracted_context: The row's extracted context.
+
+    Returns:
+        ``"derived_partial"`` or ``"stated"`` (a member of
+        :data:`pipeline.reconcilers.records.BOUND_KINDS`).
+    """
+    context = (extracted_context or "").lstrip().casefold()
+    return "derived_partial" if context.startswith(_DERIVED_PREFIX) else "stated"
+
+
+def _count_derived_classes(reports: list[Report], counts: ReconcileCounts) -> None:
+    """Count the loaded rows the extractor derived, by class, into ``counts``.
+
+    Args:
+        reports: Usable troop reports, after filtering.
+        counts: Counters to accumulate into.
+    """
+    for r in reports:
+        context = r.extracted_context.lstrip().casefold()
+        if not context.startswith(_DERIVED_PREFIX):
+            continue
+        bounded = r.is_lower_bound or r.is_upper_bound
+        if context.startswith(_DERIVED_CLOSED_PREFIX):
+            if bounded:
+                counts.derived_closed_range_rows += 1
+            else:
+                counts.derived_closed_point += 1
+        elif r.is_lower_bound:
+            counts.derived_partial_floor += 1
+
+
 def _build_troop_reports(
     conn: Any,
     counts: ReconcileCounts,
@@ -684,6 +728,7 @@ def _build_troop_reports(
                 year_astronomical=None if year_astronomical is None else int(year_astronomical),
                 claim_regime=regime,
                 roundness=roundness(value),
+                bound_kind=bound_kind_of(extracted_context),
             )
         )
 
@@ -698,6 +743,7 @@ def _build_troop_reports(
     reports = drop_superseded_by_override(reports, counts)
     counts.troop_reports_used += len(reports)
     counts.regime_unlabelled += sum(1 for r in reports if r.claim_regime == "unlabelled")
+    _count_derived_classes(reports, counts)
     return reports
 
 

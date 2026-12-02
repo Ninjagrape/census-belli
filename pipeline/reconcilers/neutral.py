@@ -35,6 +35,7 @@ import structlog
 
 from pipeline.reconcilers.design import Design
 from pipeline.reconcilers.likelihood_export import (
+    BOUND_EXPORT_VERSION,
     LOADING_NAMES,
     LikelihoodExport,
     likelihood_export,
@@ -416,6 +417,7 @@ def _side_likelihood(
         theta,
         LOADING_NAMES,
         has_nu="nu" in names,
+        has_contamination="pi_contam" in names,
     )
 
 
@@ -480,6 +482,26 @@ def write_neutral_draws(
                 "lik_n_point_rows": np.asarray(likelihood.n_point_rows, dtype=np.int64),
                 "lik_loadings": np.asarray(likelihood.loadings, dtype=np.float64),
                 "lik_loading_names": np.asarray(likelihood.loading_names, dtype=np.str_),
+            }
+        )
+    bounds = None if likelihood is None else likelihood.bounds
+    if likelihood is not None:
+        # The version key is written even with no bound row, so a file from before
+        # the export is told apart from a run that simply had none.
+        arrays["bnd_version"] = np.int64(BOUND_EXPORT_VERSION)
+    if bounds is not None:
+        arrays.update(
+            {
+                "bnd_side_pos": np.asarray(bounds.side_pos, dtype=np.int64),
+                "bnd_log_x": np.asarray(bounds.log_x, dtype=np.float64),
+                "bnd_dir": np.asarray(bounds.direction, dtype=np.int8),
+                "bnd_c_mean": np.asarray(bounds.c_mean, dtype=np.float64),
+                "bnd_c_loadings": np.asarray(bounds.c_loadings, dtype=np.float64),
+                "bnd_sd": np.asarray(bounds.sd, dtype=np.float64),
+                "bnd_nu_upper_draws": np.asarray(bounds.nu_upper_draws, dtype=np.float64),
+                "bnd_nu_lower_draws": np.asarray(bounds.nu_lower_draws, dtype=np.float64),
+                "bnd_kind": np.asarray(bounds.kind, dtype=np.int64),
+                "bnd_kind_names": np.asarray(bounds.kind_names, dtype=np.str_),
             }
         )
     shared = {

@@ -24,6 +24,7 @@ from typing import Any, Final, Literal
 from pipeline.extractors.records import BRANCHES, CASUALTY_TYPES, SCOPES
 
 __all__ = [
+    "BOUND_KINDS",
     "CLAIM_REGIMES",
     "NeutralSideEstimate",
     "ReconcileCounts",
@@ -34,6 +35,13 @@ __all__ = [
 ]
 
 Quantity = Literal["troops", "casualties"]
+
+# What kind of statement a bound row is. ``stated`` is a source's own "at least"
+# or "up to"; ``derived_partial`` is a floor the extractor built by summing the
+# infobox components it could read (``derived: partial sum ...``), which is
+# tighter than a stated floor because it is a sum of counted arms. Order is the
+# column order of the per-kind excess parameter.
+BOUND_KINDS: Final[tuple[str, ...]] = ("stated", "derived_partial")
 
 # The vocabulary a report's surrounding text can be classified into. Order
 # here is also the priority order classify_regime checks in, so a string
@@ -156,6 +164,9 @@ class Report:
         range_var: Extra observation variance on the log scale, nonzero only for
             a row built from a stated range (see
             :func:`pipeline.reconcilers.claims.merge_range_pairs`).
+        bound_kind: A member of :data:`BOUND_KINDS`; only read for a bound row
+            (``is_lower_bound`` or ``is_upper_bound``). ``derived_partial``
+            when ``extracted_context`` starts with ``derived:``, else ``stated``.
         lone_branch: True for a single-arm figure the loader promoted to
             ``branch="total"`` because its side had no total report, when its
             branch is one of ``params.lone_branch_offset_branches`` (infantry
@@ -186,6 +197,7 @@ class Report:
     roundness: float = 0.0
     range_var: float = 0.0
     lone_branch: bool = False
+    bound_kind: str = "stated"
 
     def __post_init__(self) -> None:
         """Validate every vocabulary field at construction, once, at the boundary.
@@ -216,6 +228,8 @@ class Report:
             raise ValueError(f"scope {self.scope!r} is not in extractors.records.SCOPES")
         if self.claim_regime not in CLAIM_REGIMES:
             raise ValueError(f"claim_regime {self.claim_regime!r} is not in CLAIM_REGIMES")
+        if self.bound_kind not in BOUND_KINDS:
+            raise ValueError(f"bound_kind {self.bound_kind!r} is not in BOUND_KINDS")
 
 
 @dataclass
@@ -247,6 +261,15 @@ class ReconcileCounts:
     censored_upper: int = 0
     censored_lower: int = 0
     both_bounds: int = 0
+    # Bound rows by kind (see BOUND_KINDS), counted where the design partitions them.
+    bound_stated: int = 0
+    bound_derived_partial: int = 0
+    # Extractor-derived sums, counted from the loaded rows' context: a closed sum
+    # that is a point, the two halves of a closed range (low and high rows, before
+    # they merge) and a partial-sum floor.
+    derived_closed_point: int = 0
+    derived_closed_range_rows: int = 0
+    derived_partial_floor: int = 0
     ranges_merged: int = 0
     ranges_degenerate: int = 0
     sides_estimated: int = 0
@@ -287,6 +310,11 @@ class ReconcileCounts:
             "censored_upper": self.censored_upper,
             "censored_lower": self.censored_lower,
             "both_bounds": self.both_bounds,
+            "bound_stated": self.bound_stated,
+            "bound_derived_partial": self.bound_derived_partial,
+            "derived_closed_point": self.derived_closed_point,
+            "derived_closed_range_rows": self.derived_closed_range_rows,
+            "derived_partial_floor": self.derived_partial_floor,
             "ranges_merged": self.ranges_merged,
             "ranges_degenerate": self.ranges_degenerate,
             "sides_estimated": self.sides_estimated,

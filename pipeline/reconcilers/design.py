@@ -48,7 +48,13 @@ from pipeline.reconcilers.claims import (
     merge_cross_regime_duplicates,
     merge_range_pairs,
 )
-from pipeline.reconcilers.records import CLAIM_REGIMES, ReconcileCounts, Report, SourceKey
+from pipeline.reconcilers.records import (
+    BOUND_KINDS,
+    CLAIM_REGIMES,
+    ReconcileCounts,
+    Report,
+    SourceKey,
+)
 
 __all__ = [
     "CASUALTY_TYPE_ORDER",
@@ -204,6 +210,10 @@ class Design:
         lone_branch: Per row, 1.0 where the figure is a promoted lone-branch
             figure (see :attr:`pipeline.reconcilers.records.Report.lone_branch`),
             else 0.0; None reads as all zeros through :attr:`lone_branch_rows`.
+        bound_kind: Per row, the position of the row's
+            :attr:`~pipeline.reconcilers.records.Report.bound_kind` in
+            :data:`~pipeline.reconcilers.records.BOUND_KINDS`; only meaningful for
+            bound rows. None reads as all ``stated`` through :attr:`bound_kind_rows`.
     """
 
     quantity: str
@@ -237,6 +247,43 @@ class Design:
     battle_ids: tuple[int, ...] = ()
     row_year: np.ndarray | None = None
     lone_branch: np.ndarray | None = None
+    bound_kind: np.ndarray | None = None
+
+    @property
+    def bound_kind_rows(self) -> np.ndarray:
+        """Per row, the index into ``BOUND_KINDS``; all zero (``stated``) when unset."""
+        if self.bound_kind is None:
+            return np.zeros(self.n_obs, dtype=int)
+        return self.bound_kind
+
+    @property
+    def lower_bound_kinds(self) -> tuple[str, ...]:
+        """The kinds that have at least one "at least X" row, in ``BOUND_KINDS`` order.
+
+        These are the labels of the per-kind ``lambda_lower`` parameter: a kind
+        with no lower-bound row has nothing to identify it and gets none.
+        """
+        present = set(self.bound_kind_rows[self.censor_upper_at].tolist())
+        return tuple(k for i, k in enumerate(BOUND_KINDS) if i in present)
+
+    def bound_kind_index(self, rows: np.ndarray, kinds: tuple[str, ...]) -> np.ndarray:
+        """Map bound rows to positions in a kind label list.
+
+        Args:
+            rows: Row indices (``censor_upper_at`` or ``censor_lower_at``).
+            kinds: The labels to index into, e.g. :attr:`lower_bound_kinds`.
+
+        Returns:
+            For each row, the position of its kind in ``kinds``.
+
+        Raises:
+            ValueError: If a row's kind is not in ``kinds``.
+        """
+        labels = [BOUND_KINDS[i] for i in self.bound_kind_rows[rows].tolist()]
+        missing = sorted(set(labels) - set(kinds))
+        if missing:
+            raise ValueError(f"bound kinds {missing} are not in {kinds}")
+        return np.array([kinds.index(label) for label in labels], dtype=int)
 
     @property
     def lone_branch_rows(self) -> np.ndarray:
@@ -356,7 +403,7 @@ class Design:
             A mapping of dimension name to label list, ready to pass as a
             model's ``coords``.
         """
-        return {
+        coords = {
             "side": [str(s) for s in self.side_ids],
             "source_key": [f"{k.source_type}|{k.url}" for k in self.source_keys],
             "source_type": list(self.source_types),
@@ -367,6 +414,9 @@ class Design:
             "era_bin": list(ERA_BIN_LABELS),
             "lone_side": [str(self.side_ids[i]) for i in self.lone_branch_side_positions],
         }
+        if self.censor_upper_at.size:
+            coords["bound_kind"] = list(self.lower_bound_kinds)
+        return coords
 
 
 def _index_map(values: list[Any], order: tuple[str, ...] | None = None) -> dict[Any, int]:
@@ -539,6 +589,12 @@ def build_design(
         counts.censored_upper += int(censor_lower.sum())
         counts.censored_lower += int(censor_upper.sum())
         counts.both_bounds += int(both.sum())
+        for r, is_bound in zip(rows, censor_lower | censor_upper, strict=True):
+            if is_bound:
+                if r.bound_kind == "derived_partial":
+                    counts.bound_derived_partial += 1
+                else:
+                    counts.bound_stated += 1
         counts.ranges_merged += n_ranges
         counts.ranges_degenerate += n_degenerate
 
@@ -590,6 +646,7 @@ def build_design(
             dtype=float,
         ),
         lone_branch=np.array([r.lone_branch for r in rows], dtype=float),
+        bound_kind=np.array([BOUND_KINDS.index(r.bound_kind) for r in rows], dtype=int),
     )
 
     logger.info(
