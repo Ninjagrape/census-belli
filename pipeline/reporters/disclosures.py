@@ -85,9 +85,11 @@ STATIC_DISCLOSURES: Final[tuple[str, ...]] = (
     "known from Livy and Plutarch, with about two thirds of his WAR from three engagements at "
     "Nola, and Clastidium, Numistro and Venusia are absent from the corpus. Their placements "
     "reflect how much one surviving tradition credits them, so read them with wide uncertainty.",
-    "Troop figures for the Union side at Yellow Bayou (1864) and the Pompeian side at Ruspina "
-    "(46 BC) are floors: the sources count only part of the force (cavalry at Yellow Bayou, "
-    "infantry at Ruspina), so both sides are understated.",
+    "Troop figures for the Union side at Yellow Bayou (1864) are a floor: the sources count only "
+    "its cavalry, so the side is understated.",
+    "The Pompeian side at Ruspina (46 BC) is set to a range of 10,500 to 42,500: the low end "
+    "counts only the cavalry, and the high end adds the light infantry reported in Bellum "
+    "Africum, an ancient and probably inflated figure.",
     "Chaeronea (338 BC): the stored casualty figure for the Athenian-Theban side (490) "
     "understates its losses; Diodorus 16.86 gives more than 1,000 Athenians killed and 2,000 "
     "captured, and the Thebans also lost heavily, so the figure is a lower bound of unknown "

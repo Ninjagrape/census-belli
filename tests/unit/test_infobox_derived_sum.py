@@ -529,6 +529,8 @@ def test_log_tally_emits_one_summary_event_with_every_key() -> None:
         "promotions_with_formations",
         "arm_survivors_left_to_reconcile",
         "arm_repeat_floors",
+        "qualified_repeat_sums",
+        "cross_partition_sums",
         "reserve_dominant_no_derived",
         "floors_from_reserve",
         "floors_from_unsafe_skip",
@@ -728,3 +730,134 @@ def test_a_range_formation_count_restated_by_a_bracketed_range_stays_a_range() -
 def test_ship_counts_beside_a_labelled_survivor_do_not_block_its_promotion() -> None:
     rows = _totals("Maltese: ~10,000<br>British: 16 ships<br>Portuguese: 5 ships")
     assert [r.reported_value for r in rows] == [10_000.0]
+
+
+# Qualified repeats and cross-partition sums ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        # Distinct peoples of one arm sum.
+        ("9,600 Numidian cavalry<br>1,600 Gallic and Germanic cavalry", 11_200.0),
+        # Every component qualified: arms and contingents sum together.
+        (
+            "1,900 European infantry<br>2,100 Indian sepoys<br>80 European cavalry"
+            "<br>250 Indian cavalry<br>26 guns",
+            4_330.0,
+        ),
+        (
+            "2,250 European infantry<br>1,300 Indian sepoys<br>300 European cavalry"
+            "<br>3,000 Maratha infantry<br>16 guns",
+            6_850.0,
+        ),
+        # Unchanged: an unqualified repeat or partition keeps the old choice.
+        (
+            "12,000+ infantry<br>1,500+ cavalry<br>3,000 Numidian cavalry<br>7,500 Iberians",
+            15_000.0,
+        ),
+        ("600 infantry, ~44 cannons (Sept. 19)<br>2,000 infantry (Sept. 20)", 2_000.0),
+        (
+            "3,200 infantry<br>800 cavalry<br>8,000 infantry<br>19 warships and 15 smaller vessels",
+            8_800.0,
+        ),
+        ("c. 30,000 infantry<br>c. 1,000 cavalry<br>10,000 Capadocian infantry", 31_000.0),
+        ("200 line infantry<br>50 dragoons<br>100 grenadiers", 250.0),
+        (
+            "33,000 infantry<br>30 tanks<br>1,000 artillery pieces<br>43,000 infantry<br>90 tanks",
+            43_000.0,
+        ),
+    ],
+)
+def test_qualified_repeat_and_cross_partition_rule(field: str, expected: float) -> None:
+    assert _floor(field).reported_value == expected
+
+
+def test_operation_badr_real_egypt_field_gives_one_lower_bound_total() -> None:
+    field = (
+        "'''6 October:'''<ref name=x>Shazly</ref>{{unbulletedlist\n| 32,000 infantry}}"
+        "<hr>'''7 October:'''<ref>Shazly, pp. 231, 233</ref>{{unbulletedlist\n| 200 tanks}}"
+        "<hr>'''8 October:'''<ref name=Shazly236>Shazly, p. 236</ref>{{unbulletedlist\n"
+        "| 5 divisions\n| 90,000 infantry\n| 980 tanks}}"
+    )
+    assert _floor(field).reported_value == 90_000.0
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        ("8,000 cavalry according to Livy<br>10,000 cavalry according to Polybius", 10_000.0),
+        ("5,000 cavalry initially<br>3,000 cavalry later", 5_000.0),
+        ("4,000 cavalry at Zama<br>6,000 cavalry at Utica", 6_000.0),
+        (
+            "1,900 European infantry<br>2,100 Indians<br>250 Indian cavalry",
+            2_150.0,
+        ),
+        ("4,000 allied cavalry<br>10,000 Roman and allied cavalry", 10_000.0),
+    ],
+)
+def test_double_counts_are_refused(field: str, expected: float) -> None:
+    assert _floor(field).reported_value == expected
+
+
+def test_qualified_sums_are_tallied_and_logged() -> None:
+    import structlog.testing
+
+    from pipeline.extractors.derived_sum import _TALLY, reset_tally
+
+    reset_tally()
+    with structlog.testing.capture_logs() as logs:
+        _floor("9,600 Numidian cavalry<br>1,600 Gallic and Germanic cavalry")
+    assert _TALLY["qualified_repeat_sums"] == 1
+    assert _TALLY["arm_repeat_floors"] == 0 and _TALLY["cross_partition_sums"] == 0
+    assert [e for e in logs if e["event"] == "derived_sum_qualified_repeat_sum"]
+    reset_tally()
+    with structlog.testing.capture_logs() as logs:
+        _floor("1,900 European infantry<br>2,100 Indian sepoys")
+    assert _TALLY["cross_partition_sums"] == 1
+    assert [e for e in logs if e["event"] == "derived_sum_cross_partition_sum"]
+    reset_tally()
+
+
+def test_a_repeat_with_the_same_qualifier_or_none_keeps_the_largest() -> None:
+    assert _floor("3,000 Numidian cavalry<br>2,000 Numidian cavalry").reported_value == 3_000.0
+    assert _floor("3,000 cavalry<br>2,000 Numidian cavalry").reported_value == 3_000.0
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("numidian cavalry", "numidian"),
+        ("gallic germanic cavalry", "gallic germanic"),
+        ("indian sepoys", "indian"),
+        ("line infantry", ""),
+        ("grenadiers", ""),
+        ("infantry sept", ""),
+        ("modern estimate infantry", ""),
+        ("iberians", "iberians"),
+        ("allies", "allies"),
+        ("cavalry according to livy", ""),
+        ("cavalry at zama", ""),
+        ("cavalry initially", ""),
+        ("roman allied cavalry", "roman allied"),
+    ],
+)
+def test_qualifier_of(label: str, expected: str) -> None:
+    from pipeline.extractors.derived_sum import qualifier_of
+
+    assert qualifier_of(label) == expected
+
+
+def test_carthaginians_beside_their_cavalry_are_not_summed() -> None:
+    # The larger partition (40,000) is one figure, so no derived row; 44,000 is the bug.
+    field = "40,000 Carthaginians<br>4,000 Carthaginian cavalry"
+    assert [r.reported_value for r in _derived(field)] == []
+
+
+def test_qualifier_stems_fold_plurals_and_detect_nesting() -> None:
+    from pipeline.extractors.derived_sum import qualifier_stems
+
+    assert qualifier_stems("carthaginians") == qualifier_stems("carthaginian cavalry")
+    assert qualifier_stems("indians") == qualifier_stems("indian sepoys")
+    assert qualifier_stems("allies") == qualifier_stems("allied cavalry")
+    assert qualifier_stems("allied cavalry") <= qualifier_stems("roman allied cavalry")

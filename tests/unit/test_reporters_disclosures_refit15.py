@@ -1,9 +1,9 @@
 """Refit 15 disclosure text: new sentences present once, ordering kept, no duplicates."""
 
 from pipeline.reporters.disclosures import (
+    _DERIVED_SUM_RULE,
     INTERVAL_METHOD_NOTE,
     STATIC_DISCLOSURES,
-    _DERIVED_SUM_RULE,
     merge_disclosures,
 )
 

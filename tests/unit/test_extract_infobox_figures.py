@@ -301,3 +301,24 @@ def test_a_coalition_victor_stays_blank() -> None:
     outcomes = _sides_outcomes("Coalition", ["France", "United Kingdom"])
 
     assert all(o is None for o in outcomes.values())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "10,000 – c. 20,000",  # real Ajnadayn infobox:strength2 text
+        "10,000 - c. 20,000",
+        "c. 10,000 - 20,000",
+        "10,000-20,000",
+        "10,000 to 20,000",
+        "10,000 to ca. 20,000",
+        "about 10,000 - circa 20,000",
+    ],
+)
+def test_range_with_an_approximation_marker_is_one_range(text: str) -> None:
+    quantities = parse_quantities(text)
+
+    assert [(q.value, q.is_lower_bound, q.is_upper_bound) for q in quantities] == [
+        (10_000.0, True, False),
+        (20_000.0, False, True),
+    ]

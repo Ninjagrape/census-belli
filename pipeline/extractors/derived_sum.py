@@ -16,7 +16,22 @@ partial                    a lower-bound floor
 
 A list is partial when both partitions (arms and contingents) are present, an
 arm or a contingent label repeats, a component is itself open ended ("over",
-"+", "up to"). A repeated arm or label contributes its largest figure once.
+"+", "up to"). A repeated arm or label contributes its largest figure once,
+with two exceptions that sum instead (the side stays a partial floor):
+
+* Qualified repeats. A component's qualifier is the words directly before
+  its arm noun ("numidian", "gallic germanic"; see :func:`qualifier_of`);
+  words after the noun never qualify. Repeats of one arm sum when every
+  repeat has a qualifier and no two qualifiers (compared as stems) are equal
+  or nested ("9,600 Numidian cavalry" + "1,600 Gallic and Germanic
+  cavalry"). "Cavalry according to Livy" vs "Polybius", "initially" vs
+  "later" and "allied" vs "Roman and allied" stay alternatives.
+* Cross-partition. When every component on the side has a qualifier, no two
+  of one arm have equal or nested qualifiers, and no contingent without an
+  arm noun ("40,000 Carthaginians") shares a qualifier stem with an arm
+  component ("Carthaginian cavalry"), arms and contingents are summed
+  together instead of keeping the larger partition (Wandiwash: European
+  infantry, Indian sepoys, European cavalry, Indian cavalry).
 
 Every derived row's context starts with ``derived:`` and carries its
 component contexts, so a reviewer can see what was summed and so the
@@ -33,7 +48,11 @@ from typing import Final
 import structlog
 
 from pipeline.extractors.records import Provenance, TroopReport
-from pipeline.extractors.textnorm import MIN_SUMMED_HEADCOUNT
+from pipeline.extractors.textnorm import (
+    _ARM_NOUN_RE,
+    _PERSONNEL_NOUN_RE,
+    MIN_SUMMED_HEADCOUNT,
+)
 
 __all__ = [
     "DERIVED_ORIGIN",
@@ -41,6 +60,7 @@ __all__ = [
     "derived_totals",
     "log_tally",
     "lone_survivor",
+    "qualifier_of",
     "record",
     "reset_tally",
 ]
@@ -89,6 +109,8 @@ def log_tally() -> None:
         "promotions_with_formations",
         "arm_survivors_left_to_reconcile",
         "arm_repeat_floors",
+        "qualified_repeat_sums",
+        "cross_partition_sums",
         "reserve_dominant_no_derived",
         "floors_from_reserve",
         "floors_from_unsafe_skip",
@@ -247,6 +269,180 @@ def lone_survivor(
     return None
 
 
+# Label words that never tell two contingents apart. Arm and personnel nouns
+# come from textnorm's regexes; this closed list adds unit types, generic
+# words, estimate and range wording, and dates. Anything else left in a label
+# counts as a qualifier, so an unfamiliar noun ("garrison") is one; repeats of
+# it share the word and still collapse.
+_UNIT_WORDS: Final[frozenset[str]] = frozenset(
+    [
+        "line",
+        "light",
+        "heavy",
+        "regular",
+        "regulars",
+        "grenadier",
+        "grenadiers",
+        "dragoon",
+        "dragoons",
+        "hussar",
+        "hussars",
+        "legionaries",
+        "foot",
+        "horse",
+        "mounted",
+        "militia",
+        "artillery",
+        "guns",
+        "gun",
+        "field",
+        "native",
+    ]
+)
+_GENERIC_WORDS: Final[frozenset[str]] = frozenset(
+    [
+        "men",
+        "troops",
+        "troop",
+        "soldiers",
+        "soldier",
+        "forces",
+        "force",
+        "army",
+        "combatants",
+        "personnel",
+        "strength",
+        "total",
+        "fighting",
+        "available",
+        "effective",
+        "approx",
+        "approximately",
+        "about",
+        "around",
+        "circa",
+        "c",
+        "ca",
+        "nearly",
+        "roughly",
+        "some",
+        "estimated",
+        "estimate",
+        "estimates",
+        "modern",
+        "scholarly",
+        "claimed",
+        "per",
+        "each",
+        "to",
+        "or",
+        "between",
+        "from",
+        "up",
+        "over",
+        "least",
+        "more",
+        "than",
+        "at",
+        "in",
+        "on",
+        "by",
+        "with",
+        "excess",
+        "possibly",
+        "perhaps",
+        "maybe",
+    ]
+)
+_DATE_WORDS: Final[frozenset[str]] = frozenset(
+    [
+        "jan",
+        "january",
+        "feb",
+        "february",
+        "mar",
+        "march",
+        "apr",
+        "april",
+        "may",
+        "jun",
+        "june",
+        "jul",
+        "july",
+        "aug",
+        "august",
+        "sep",
+        "sept",
+        "september",
+        "oct",
+        "october",
+        "nov",
+        "november",
+        "dec",
+        "december",
+        "day",
+        "days",
+        "st",
+        "nd",
+        "rd",
+        "th",
+        "bc",
+        "bce",
+        "ad",
+        "ce",
+    ]
+)
+_NON_QUALIFIER_WORDS: Final[frozenset[str]] = _UNIT_WORDS | _GENERIC_WORDS | _DATE_WORDS
+
+
+def _is_noun(word: str) -> bool:
+    """Whether a label word is an arm or personnel noun."""
+    return bool(_ARM_NOUN_RE.match(word) or _PERSONNEL_NOUN_RE.match(word))
+
+
+def qualifier_of(label: str) -> str:
+    """The ethnic, national or contingent words that name a figure's people.
+
+    The qualifier is the words directly before the arm or personnel noun
+    ("numidian" in "numidian cavalry", "gallic germanic" in "gallic germanic
+    cavalry"), minus the stop-lists above. Words after the noun never
+    qualify: "cavalry according to livy", "cavalry at zama" and "cavalry
+    initially" are the same people described twice. A label with no noun
+    ("iberians", "allies") is a contingent, and its qualifier is all its
+    words minus the stop-lists.
+
+    Args:
+        label: The lowercased label (see ``infobox._figure_label``).
+
+    Returns:
+        The qualifier words joined by spaces; "" when nothing is left, which
+        means the figure is unqualified ("infantry", "line infantry").
+    """
+    words = label.split()
+    noun_at = next((i for i, w in enumerate(words) if _is_noun(w)), None)
+    named = words if noun_at is None else words[:noun_at]
+    return " ".join(w for w in named if w not in _NON_QUALIFIER_WORDS)
+
+
+def _stem(word: str) -> str:
+    """Fold plural and adjective forms: "carthaginians" -> "carthaginian".
+
+    Strips a trailing "ies"/"ied" to "y" ("allies", "allied" -> "ally") and
+    otherwise one trailing "s" ("romans" -> "roman"). Deliberately crude:
+    "Romans" and "Latin" stay distinct, which only costs a missed sum.
+    """
+    if len(word) > 4 and word.endswith(("ies", "ied")):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def qualifier_stems(label: str) -> frozenset[str]:
+    """The stemmed words of a label's qualifier (see :func:`qualifier_of`)."""
+    return frozenset(_stem(w) for w in qualifier_of(label).split())
+
+
 def _group_key(component: Component, ordinal: int) -> tuple[str, str]:
     """Key under which repeated arms or contingent labels collapse to one figure."""
     if component.arm:
@@ -256,28 +452,81 @@ def _group_key(component: Component, ordinal: int) -> tuple[str, str]:
     return ("single", str(ordinal))
 
 
-def _collapse_repeats(parts: list[Component]) -> tuple[list[Component], set[str]]:
-    """Keep the largest figure per arm or label.
+def _nested_or_equal(first: frozenset[str], second: frozenset[str]) -> bool:
+    """Whether one qualifier's stems contain the other's ("allied" in "roman allied")."""
+    return first <= second or second <= first
+
+
+def _distinct_qualifiers(members: list[Component]) -> bool:
+    """Whether repeats name different peoples: all qualified, none equal or nested, no range."""
+    if any(c.is_range for c in members):
+        return False
+    stems = [qualifier_stems(c.label) for c in members]
+    if not all(stems):
+        return False
+    return not any(
+        _nested_or_equal(stems[i], stems[j])
+        for i in range(len(stems))
+        for j in range(i + 1, len(stems))
+    )
+
+
+def _fully_qualified(components: list[Component]) -> bool:
+    """Whether arms and contingents may be summed together.
+
+    True when every component has a qualifier, none is a range, no two of one
+    arm (or two contingents) have equal or nested qualifiers, and no
+    contingent whose label names no arm shares a qualifier word with an arm
+    component ("40,000 Carthaginians" already contains "4,000 Carthaginian
+    cavalry").
+    """
+    if len(components) < 2 or any(c.is_range for c in components):
+        return False
+    stems = [qualifier_stems(c.label) for c in components]
+    if not all(stems):
+        return False
+    for i, first in enumerate(components):
+        for j in range(i + 1, len(components)):
+            second = components[j]
+            if first.arm == second.arm and _nested_or_equal(stems[i], stems[j]):
+                return False
+            if bool(first.arm) != bool(second.arm):
+                contingent, arm_stems = (first, stems[j]) if not first.arm else (second, stems[i])
+                own = stems[i] if not first.arm else stems[j]
+                has_noun = any(_is_noun(w) for w in contingent.label.split())
+                if not has_noun and own & arm_stems:
+                    return False
+    return True
+
+
+def _collapse_repeats(parts: list[Component]) -> tuple[list[Component], set[str], bool]:
+    """Keep the largest figure per arm or label, unless repeats name distinct peoples.
 
     Args:
         parts: One partition's components.
 
     Returns:
-        The kept components, and the kinds of key that repeated (``arm``,
-        ``label`` or both); empty when nothing repeated.
+        The kept components; the kinds of key that repeated and were cut to
+        their largest figure (``arm``, ``label`` or both; empty when none
+        was); and whether a group of repeats was summed because every repeat
+        had its own qualifier.
     """
-    best: dict[tuple[str, str], Component] = {}
-    repeated: set[str] = set()
+    groups: dict[tuple[str, str], list[Component]] = {}
     for ordinal, component in enumerate(parts):
-        key = _group_key(component, ordinal)
-        held = best.get(key)
-        if held is None:
-            best[key] = component
-            continue
-        repeated.add(key[0])
-        if (component.low, component.high) > (held.low, held.high):
-            best[key] = component
-    return list(best.values()), repeated
+        groups.setdefault(_group_key(component, ordinal), []).append(component)
+    kept: list[Component] = []
+    repeated: set[str] = set()
+    summed = False
+    for key, members in groups.items():
+        if len(members) == 1:
+            kept.append(members[0])
+        elif key[0] == "arm" and _distinct_qualifiers(members):
+            kept.extend(members)
+            summed = True
+        else:
+            repeated.add(key[0])
+            kept.append(max(members, key=lambda c: (c.low, c.high)))
+    return kept, repeated, summed
 
 
 def _component_regimes(kept: list[Component]) -> str:
@@ -374,8 +623,11 @@ def derived_totals(
     contingents = [c for c in components if not c.arm]
     arms = [c for c in components if c.arm]
     mixed = bool(contingents) and bool(arms)
-    chosen = max((contingents, arms), key=lambda part: sum(c.low for c in part))
-    kept, repeated = _collapse_repeats(chosen)
+    cross = mixed and _fully_qualified(components)
+    chosen = (
+        components if cross else max((contingents, arms), key=lambda part: sum(c.low for c in part))
+    )
+    kept, repeated, qualified_sum = _collapse_repeats(chosen)
     # Repeats of one label ("10,000 garrison", "6,000 garrison") cannot be
     # summed, but still show the side had at least the larger figure.
     # A lone labelled headcount beside an unmeasured formation is a floor too.
@@ -388,7 +640,7 @@ def derived_totals(
     if len(kept) < 2 and not ((repeated and kept) or lone_floor):
         return []
 
-    closed = not (mixed or repeated or gap or any(c.is_open for c in kept))
+    closed = not (mixed or repeated or qualified_sum or gap or any(c.is_open for c in kept))
     scopes = {c.reports[0].scope for c in kept}
     base = TroopReport(
         side_label=side_label,
@@ -416,6 +668,15 @@ def derived_totals(
                 floor=sum(c.low for c in kept),
                 arms=sorted({c.arm for c in kept if c.arm}),
             )
+        for flag, event in ((qualified_sum, "qualified_repeat"), (cross, "cross_partition")):
+            if flag:
+                record(f"{event}_sums")
+                logger.info(
+                    f"derived_sum_{event}_sum",
+                    battle=provenance.source_title,
+                    side=side_label,
+                    floor=low_total,
+                )
         head = f"derived: partial sum of {len(kept)} component figures, a lower bound: "
         return [
             replace(

@@ -3980,3 +3980,39 @@ entries:
     source: "Wikipedia, 'Siege of Alexandria (47 BC)', infobox: initially 3,200 infantry and 800 cavalry (Legio VI Ferrata and XXVII remnants), after reinforcements 8,000 infantry and 800 cavalry, 19 warships and 15 smaller vessels; historyofwar.org, 'Siege of Alexandria, August 48-January 47 BC' (Caesar besieged with about 4,000 men from autumn 48 BC to January 47 BC); Caesar, Bellum Civile 3.106 and Bellum Alexandrinum not read directly"
     note: "The stored rows take the two phases (3,200 and 8,000 infantry) as arms and 8,800 is the post-reinforcement figure, so reconcile (9,244) describes the end of the siege, not the 4-month period in which Caesar was blockaded with about 4,000 men against the Egyptian 20,000 infantry and 2,000 cavalry (22,000 floor, 17,766 reconciled, itself an ancient figure for Achillas' army). Ancient-source caveat: both sides' counts derive from Caesarian narrative, and the infobox reinforcement figures differ between versions of the Wikipedia page (one mirror shows 20,000 and 2,000 for the post-relief Roman side, which looks like a mis-pasted Egyptian block; the Battle of the Nile article puts Caesar's side at c. 20,000 infantry and c. 1,000 cavalry with Mithridates' allied army). The range is wide because the relief columns are not documented in numbers; if one figure is wanted, 4,000 describes the siege proper. Confidence: medium on 4,000 for the siege, low on 8,800."
     reviewed: {by: lee, "on": 2026-11-29}
+
+  - id: ov-0767
+    kind: troop_strength
+    target: {battle: Battle_of_Ruspina-3fe4b9c4ff, side: Pompeians}
+    value: {low: 10500, high: 42500}
+    scope: engaged
+    source: "Bellum Africum 18-19 (Wikisource translation, 'African War'): 1,600 Gallic and German horse, 900 under Petreius, 8,000 Numidians, and light-armed foot about four times the Numidian horse (about 32,000) with archers and slingers; Wikipedia, 'Battle of Ruspina', infobox 9,600 Numidian and 1,600 Gallic and Germanic cavalry"
+    note: "The infobox counts only cavalry, and its 9,600 Numidians is probably Labienus's 8,000 plus Petreius's 1,600 (Caesar gives Petreius 900 or 1,100). Low is the cavalry alone (10,500); high adds Bellum Africum's light infantry (about 42,500). Both figures are Caesarian narrative and ancient, so reconcile's ancient-source prior still applies. A floor would leave the side near 16,000 (BMR, 2026-12-02). Confidence: medium on the cavalry, low on the infantry count."
+    reviewed: {by: lee, "on": 2026-12-03}
+
+  - id: ov-0768
+    kind: troop_strength
+    target: {battle: Battle_of_Wandiwash-a9a1162f51, side: British East India Company}
+    value: {low: 4330, high: 5330}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Wandiwash', infobox (1,900 European infantry, 2,100 sepoys, 80 European cavalry, 250 Indian cavalry, 26 guns); FIBIS wiki, 'Battle of Wandiwash' (1,900 foot, 80 European horse, 2,100 sepoys, 1,250 Indian horse, 16 guns)"
+    note: "The derived floor kept one cavalry figure and dropped the sepoys (2,150). Wikipedia's components sum to 4,330; FIBIS's 1,250 Indian horse gives 5,330, and it is unclear whether only 250 stood in the line. Guns are not men. Confidence: medium on 4,330, low on the upper end."
+    reviewed: {by: lee, "on": 2026-12-03}
+
+  - id: ov-0769
+    kind: troop_strength
+    target: {battle: Battle_of_Wandiwash-a9a1162f51, side: French Indies Company}
+    value: {low: 3850, high: 6850}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Wandiwash', infobox (2,250 European infantry, 1,300 sepoys, 300 European cavalry, 3,000 Marathas citing Cust, Annals of the Wars of the Eighteenth Century, 1862) and battle narrative; FIBIS wiki, 'Battle of Wandiwash' (French 2,250 Europeans, 1,300 sepoys; Maratha horse joined on 10 January, no role given)"
+    note: "Engaged is 3,850 without the Marathas, who have no part in the battle narrative; 6,850 counts them as present. The infobox's 'infantry' label for the Marathas is doubtful (conventionally horse). Orme vol. 3 or Fortescue vol. 2 not checked. Confidence: medium-low."
+    reviewed: {by: lee, "on": 2026-12-03}
+
+  - id: ov-0770
+    kind: troop_strength
+    target: {battle: Battle_of_the_Upper_Baetis-69bed5d2ae, side: Carthage}
+    value: {floor: 24000}
+    scope: engaged
+    source: "Wikipedia, 'Battle of the Upper Baetis', infobox (12,000+ infantry, 1,500+ cavalry, 3,000 Numidian cavalry under Masinissa, 7,500 Iberians) and text (Mago 13,500); Wikipedia, 'Indibilis and Mandonius' (7,500 Suessetani); Livy 25.32-36 not read directly"
+    note: "Three Carthaginian armies (Hasdrubal Barca, Hasdrubal Gisco, Mago), Masinissa's Numidians and Indibilis's Suessetani; the components sum to 24,000 and the '+' marks them as minimums, so a floor. The derived floor (15,000) kept only infantry and the Numidians. Whether the 1,500 cavalry includes the Numidians is unchecked; Livy gives no totals, so the infobox figures are probably modern reconstructions. Needs the floor override form (refit 16). Confidence: low."
+    reviewed: {by: lee, "on": 2026-12-03}

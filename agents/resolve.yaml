@@ -172,7 +172,7 @@ quality_checks:
     # Two known blind spots. A mention whose battle row is absent cannot be
     # logged there (battle_id is NOT NULL); resolve warns and writes it to
     # data/processed/unplaced_mentions.jsonl. And the extract stage deletes
-    # every un-imputed missing_data_log row of a battle it rewrites, so an
+    # every missing_data_log row (imputed or not) of a battle it rewrites, so an
     # extract re-run after resolve empties the denominator and this reads 1.0
     # until resolve is run again.
     check: >

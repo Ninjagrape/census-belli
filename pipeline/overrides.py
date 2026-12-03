@@ -29,7 +29,7 @@ kind                    stage     target keys                value
 ``side_polity``         extract   battle, side               non-empty str
 ``battle_split``        extract   battle                     list of >= 2 {key, name, heading}
 ``troop_report_drop``   extract   battle, side, report       none (no value or scope), see below
-``troop_strength``      extract   battle, side               {point|low+high, scope}, see below
+``troop_strength``      extract   battle, side               {point|low+high|floor, scope}, below
 ``commander_link``      resolve   battle, side, mention      Q-id or the string ``none``
 ``general_merge``       resolve   general                    Q-id (the survivor)
 ``battle_type``         classify  battle                     battle_type enum member
@@ -62,8 +62,11 @@ Q-ids exactly (the loader upper-cases the Q of a Q-id given as a general key,
 so ``q517`` and ``Q517`` are one key). :func:`target_key` is that normalisation
 applied to an entry.
 
-``troop_strength`` entries: ``value`` is exactly one of ``point`` or ``low`` plus
-``high`` (positive integers, ``low < high``), and the entry carries a required
+``troop_strength`` entries: ``value`` is exactly one of ``point``, ``low`` plus
+``high`` (positive integers, ``low < high``) or ``floor`` (a positive integer: a
+lower bound with no upper end, for a side whose sources count only part of the
+force; reconcile classes it as a ``derived_partial`` floor, the same meaning as a
+partial component sum), and the entry carries a required
 entry-level ``scope`` beside ``value`` (no other kind has one). ``scope`` is
 ``deployed`` or one of the force-size scopes the extractor writes for a field
 army (``engaged``, ``available``, ``theatre_strength``, ``on_paper``); the
@@ -75,6 +78,7 @@ counts, and a people count is not an army::
     scope: deployed
     value: {point: 50000}
     value: {low: 40000, high: 60000}
+    value: {floor: 11200}
 
 ``troop_report_drop`` entries carry no ``value`` and no ``scope``: the entry drops
 one troop figure the extract stage read from an infobox. ``report`` is that
@@ -206,6 +210,7 @@ _MIN_SPLIT_PARTS: Final[int] = 2
 _SPLIT_PART_KEYS: Final[frozenset[str]] = frozenset({"key", "name", "heading"})
 _TROOP_POINT_KEYS: Final[frozenset[str]] = frozenset({"point"})
 _TROOP_RANGE_KEYS: Final[frozenset[str]] = frozenset({"low", "high"})
+_TROOP_FLOOR_KEYS: Final[frozenset[str]] = frozenset({"floor"})
 # Scopes an override may state: the army levels the reconcile scope offsets
 # model. ``unknown`` says nothing, and ``population`` is excluded from the
 # hierarchy (see pipeline.extractors.records.SCOPES).
@@ -447,13 +452,16 @@ def _validate_troop_strength(label: str, raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise _fail(label, "value must be a mapping")
     keys = frozenset(raw)
-    if keys not in (_TROOP_POINT_KEYS, _TROOP_RANGE_KEYS):
+    if keys not in (_TROOP_POINT_KEYS, _TROOP_RANGE_KEYS, _TROOP_FLOOR_KEYS):
         raise _fail(
             label,
-            f"value needs exactly one of point or low+high; got keys {sorted(map(str, raw))}",
+            "value needs exactly one of point, low+high or floor; "
+            f"got keys {sorted(map(str, raw))}",
         )
     if keys == _TROOP_POINT_KEYS:
         return {"point": _troop_count(label, "value.point", raw["point"])}
+    if keys == _TROOP_FLOOR_KEYS:
+        return {"floor": _troop_count(label, "value.floor", raw["floor"])}
     low = _troop_count(label, "value.low", raw["low"])
     high = _troop_count(label, "value.high", raw["high"])
     if low >= high:

@@ -270,6 +270,8 @@ class ReconcileCounts:
     derived_closed_point: int = 0
     derived_closed_range_rows: int = 0
     derived_partial_floor: int = 0
+    # An override's lone lower bound (its context is not "derived:", so it is not above).
+    override_floor: int = 0
     ranges_merged: int = 0
     ranges_degenerate: int = 0
     sides_estimated: int = 0
@@ -315,6 +317,7 @@ class ReconcileCounts:
             "derived_closed_point": self.derived_closed_point,
             "derived_closed_range_rows": self.derived_closed_range_rows,
             "derived_partial_floor": self.derived_partial_floor,
+            "override_floor": self.override_floor,
             "ranges_merged": self.ranges_merged,
             "ranges_degenerate": self.ranges_degenerate,
             "sides_estimated": self.sides_estimated,

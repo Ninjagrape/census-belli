@@ -727,6 +727,7 @@ def test_a_side_is_missing_only_without_a_point_row_and_the_causes_are_counted(
     assert rows[variant["bound_only"]]["is_imputed"] == "True"
     report = json.loads((tmp_path / "neutral" / "gate_report.json").read_text(encoding="utf-8"))
     assert report["missing_by_cause"] == {
+        "bound_conditioned": 0,
         "bound_only": 1,
         "no_reports": len(missing_db) - 1,
         "other": 1,

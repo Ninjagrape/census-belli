@@ -256,7 +256,9 @@ _DELETE_STALE_WITHHELD = text(
 # Classify runs after reconcile but can see a side before reconcile has re-run
 # (extract recreated it), and logs it as having no estimate. Once reconcile writes
 # one, that row contradicts the value and impute would still target it. Only
-# classify's own un-imputed gap rows go; every other note is another stage's.
+# classify's own gap rows go; every other note is another stage's. Rows impute has
+# already filled keep their was_imputed filter on purpose: they are impute's
+# record, which impute's own retire step removes once the side is kept.
 _DELETE_STALE_CLASSIFY_GAP = text(
     """
     DELETE FROM missing_data_log

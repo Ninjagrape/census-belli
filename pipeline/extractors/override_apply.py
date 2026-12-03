@@ -232,7 +232,9 @@ def _apply_troop_strength(entry: OverrideEntry, battle: BattleExtraction) -> str
 
     A point becomes one row. A range becomes a lower and an upper bound row
     sharing one context, the shape the infobox parser writes for a labelled
-    range, which reconcile merges into one observation. The side's own
+    range, which reconcile merges into one observation. A floor becomes one
+    lower-bound row with no upper end; reconcile load classes override floors
+    as ``derived_partial``. The side's own
     extracted rows stay; reconcile load supersedes them.
 
     Returns:
@@ -243,7 +245,12 @@ def _apply_troop_strength(entry: OverrideEntry, battle: BattleExtraction) -> str
         known = sorted(s.label for s in battle.sides)
         return f"side {entry.target['side']!r} not found in battle (sides: {known})"
     value = entry.value
-    figure = f"{value['point']:,}" if "point" in value else f"{value['low']:,}-{value['high']:,}"
+    if "point" in value:
+        figure = f"{value['point']:,}"
+    elif "floor" in value:
+        figure = f"{value['floor']:,}"
+    else:
+        figure = f"{value['low']:,}-{value['high']:,}"
     provenance = Provenance(
         source_type="manual_entry",
         extraction_method="manual",
@@ -251,11 +258,12 @@ def _apply_troop_strength(entry: OverrideEntry, battle: BattleExtraction) -> str
         source_title=entry.source,
     )
     for side in sides:
-        rows = (
-            [(float(value["point"]), False, False)]
-            if "point" in value
-            else [(float(value["low"]), True, False), (float(value["high"]), False, True)]
-        )
+        if "point" in value:
+            rows = [(float(value["point"]), False, False)]
+        elif "floor" in value:
+            rows = [(float(value["floor"]), True, False)]
+        else:
+            rows = [(float(value["low"]), True, False), (float(value["high"]), False, True)]
         for reported, is_lower, is_upper in rows:
             side.troop_reports.append(
                 TroopReport(

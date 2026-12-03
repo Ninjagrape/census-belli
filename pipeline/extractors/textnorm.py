@@ -388,8 +388,14 @@ _BETWEEN_RE: Final = re.compile(
     rf"between\s+(?P<lo>{_NUM_PATTERN}{_MULT_PATTERN})\s+and\s+(?P<hi>{_NUM_PATTERN}{_MULT_PATTERN})",
     re.IGNORECASE,
 )
+# An approximation marker may sit on the high end ("10,000 - c. 20,000"). The
+# range pattern skips it; the estimate flag is still read from the segment.
+_RANGE_HI_MARKER: Final = (
+    r"(?:(?:c|ca|approx)\.\s*|(?:circa|about|approximately|roughly|around)\s+)?"
+)
 _DASH_RANGE_RE: Final = re.compile(
-    rf"(?P<lo>{_NUM_PATTERN}{_MULT_PATTERN})\s*(?:[-–—~～〜]|\bto\b)\s*(?P<hi>{_NUM_PATTERN}{_MULT_PATTERN})",
+    rf"(?P<lo>{_NUM_PATTERN}{_MULT_PATTERN})\s*(?:[-–—~～〜]|\bto\b)\s*{_RANGE_HI_MARKER}"
+    rf"(?P<hi>{_NUM_PATTERN}{_MULT_PATTERN})",
     re.IGNORECASE,
 )
 _RANGE_TILDE_RE: Final = re.compile(r"[~～〜]")

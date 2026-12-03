@@ -214,9 +214,7 @@ _LOAD_CASUALTY_SIDE_ROWS = text(
 )
 
 _CLEAR_RECONCILE_LOG = text(
-    "DELETE FROM missing_data_log "
-    "WHERE field_name = :field_name AND was_imputed = FALSE "
-    "AND notes LIKE 'reconcile: %'"
+    "DELETE FROM missing_data_log WHERE field_name = :field_name AND notes LIKE 'reconcile: %'"
 )
 _INSERT_RECONCILE_LOG = text(
     """
@@ -613,11 +611,22 @@ def bound_kind_of(extracted_context: str | None) -> str:
 def _count_derived_classes(reports: list[Report], counts: ReconcileCounts) -> None:
     """Count the loaded rows the extractor derived, by class, into ``counts``.
 
+    An override's lone lower bound is counted as ``override_floor`` whatever its
+    context, since the context rule cannot see it. A lower row whose side and url
+    also carry an upper row is a range half that merges into a point, so it is skipped.
+
     Args:
         reports: Usable troop reports, after filtering.
         counts: Counters to accumulate into.
     """
+    override_range_keys = {
+        (r.side_id, r.source_key.url) for r in reports if is_override_report(r) and r.is_upper_bound
+    }
     for r in reports:
+        if is_override_report(r):
+            is_lone_floor = r.is_lower_bound and not r.is_upper_bound
+            if is_lone_floor and (r.side_id, r.source_key.url) not in override_range_keys:
+                counts.override_floor += 1
         context = r.extracted_context.lstrip().casefold()
         if not context.startswith(_DERIVED_PREFIX):
             continue
@@ -728,7 +737,16 @@ def _build_troop_reports(
                 year_astronomical=None if year_astronomical is None else int(year_astronomical),
                 claim_regime=regime,
                 roundness=roundness(value),
-                bound_kind=bound_kind_of(extracted_context),
+                bound_kind=(
+                    # An override's lone lower bound means "at least the counted
+                    # parts", a partial sum's meaning, not a source's own "at least".
+                    # The lower row of an override range also matches here, but
+                    # merge_range_pairs folds it into a point before any bound_kind
+                    # is read.
+                    "derived_partial"
+                    if is_override and is_lower_bound and not is_upper_bound
+                    else bound_kind_of(extracted_context)
+                ),
             )
         )
 

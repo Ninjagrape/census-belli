@@ -666,7 +666,7 @@ def log_unresolved(
         the database, for the caller to write to a file.
 
     Note:
-        The extract stage clears *all* un-imputed ``missing_data_log`` rows
+        The extract stage clears *all* ``missing_data_log`` rows (imputed or not)
         for a battle it rewrites (``_CLEAR_MISSING`` in
         :mod:`pipeline.extractors.store` has no field filter), so re-running
         extract after resolve drops these rows while leaving

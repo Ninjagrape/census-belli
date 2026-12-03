@@ -102,6 +102,7 @@ def test_the_kind_belongs_to_the_extract_stage() -> None:
         {"low": 40_000, "high": 60_000, "scope": "available"},
         {"point": 1, "scope": "theatre_strength"},
         {"low": 1, "high": 2, "scope": "on_paper"},
+        {"floor": 11_200, "scope": "engaged"},
     ],
 )
 def test_valid_values_load_unchanged(tmp_path: Path, value: dict[str, Any]) -> None:
@@ -161,6 +162,15 @@ def test_scope_is_refused_on_other_kinds(tmp_path: Path) -> None:
         ({"low": 6_000, "high": 6_000, "scope": "engaged"}, "less than"),
         ({"low": 7_000, "high": 6_000, "scope": "engaged"}, "less than"),
         ({"point": 50_000}, "scope"),
+        ({"floor": 5_000, "point": 6_000, "scope": "engaged"}, "exactly one"),
+        ({"floor": 5_000, "low": 4_000, "high": 6_000, "scope": "engaged"}, "exactly one"),
+        ({"floor": 5_000, "high": 6_000, "scope": "engaged"}, "exactly one"),
+        ({"floor": 0, "scope": "engaged"}, "positive"),
+        ({"floor": -5, "scope": "engaged"}, "positive"),
+        ({"floor": 5_000.5, "scope": "engaged"}, "integer"),
+        ({"floor": "5000", "scope": "engaged"}, "integer"),
+        ({"floor": True, "scope": "engaged"}, "integer"),
+        ({"floor": 5_000}, "scope"),
         ({"point": 50_000, "scope": "total"}, "scope"),
         ({"point": 50_000, "scope": "population"}, "scope"),
         ({"point": 50_000, "scope": "unknown"}, "scope"),
@@ -229,6 +239,23 @@ def test_a_range_entry_adds_a_lower_and_upper_row_sharing_one_context(tmp_path: 
     assert classify_regime(low.extracted_context) == "modern_scholarly"
     assert low.scope == high.scope == "available"
     assert low.provenance == high.provenance
+
+
+def test_a_floor_entry_adds_one_lower_bound_total_row(tmp_path: Path) -> None:
+    battle = _battle()
+
+    _, report = _apply(tmp_path, battle, _entry(1, {"floor": 11_200, "scope": "available"}))
+
+    side = battle.sides[0]
+    row = side.troop_reports[-1]
+    assert len(side.troop_reports) == 2  # the infobox total stays; reconcile supersedes it
+    assert row.reported_value == 11_200
+    assert row.branch == "total" and row.scope == "available"
+    assert row.is_lower_bound is True and row.is_upper_bound is False
+    assert row.provenance.source_type == "manual_entry"
+    assert row.page_or_section == "override:ov-0001"
+    assert classify_regime(row.extracted_context, value=row.reported_value) == "modern_scholarly"
+    assert report["applied"]["troop_strength"] == 1 and report["unmatched"] == []
 
 
 def test_the_side_label_matches_after_strip_and_casefold(tmp_path: Path) -> None:

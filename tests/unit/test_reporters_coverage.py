@@ -263,12 +263,14 @@ def test_sole_commander_sentence_gives_verdict_counts_and_the_zero_weight_caveat
     assert "superior_zero" in text and "battle set and the replacement population" in text
 
 
-def test_floor_caveat_names_both_battles_and_their_uncounted_forces() -> None:
-    caveat = next(s for s in STATIC_DISCLOSURES if "Yellow Bayou" in s)
+def test_floor_caveats_name_yellow_bayou_and_ruspina_separately() -> None:
+    yellow = next(s for s in STATIC_DISCLOSURES if "Yellow Bayou" in s)
+    ruspina = next(s for s in STATIC_DISCLOSURES if "Ruspina" in s)
 
-    assert "Yellow Bayou (1864)" in caveat and "Ruspina (46 BC)" in caveat
-    assert "cavalry at Yellow Bayou, infantry at Ruspina" in caveat
-    assert "are floors" in caveat
+    assert "Yellow Bayou (1864)" in yellow and "are a floor" in yellow
+    assert "only its cavalry" in yellow
+    assert "Pompeian side at Ruspina (46 BC)" in ruspina
+    assert "10,500 to 42,500" in ruspina and "Bellum" in ruspina
 
 
 def test_expected_war_sentence_follows_shared_side_item() -> None:

@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+import structlog
 from sqlalchemy import text
 
 from pipeline.imputers.records import UNKNOWN, SideRow
@@ -39,6 +40,11 @@ __all__ = [
     "latest_written_neutral_run_id",
     "published_run_id",
 ]
+
+logger = structlog.get_logger()
+
+# Examples named in a warning; enough to find the rows, not a dump.
+_WARN_EXAMPLE_LIMIT = 5
 
 _LOAD_SIDES = text(
     """
@@ -67,12 +73,30 @@ _LOAD_COMMANDERS = text(
     "SELECT side_id, bc_id, general_id, attribution_weight FROM battle_commanders"
 )
 
+# Only the latest troop_total row per side speaks for it. Extract no longer
+# leaves copies behind, but a database written before that fix can hold one per
+# past run, and a stale 'mnar' copy must not outvote the current class.
 _LOAD_MNAR = text(
     """
-    SELECT DISTINCT side_id FROM missing_data_log
-    WHERE field_name = 'troop_total'
-      AND missingness_class = 'mnar'
-      AND side_id IS NOT NULL
+    SELECT DISTINCT m.side_id FROM missing_data_log m
+    WHERE m.field_name = 'troop_total'
+      AND m.missingness_class = 'mnar'
+      AND m.side_id IS NOT NULL
+      AND m.log_id = (
+          SELECT MAX(l.log_id) FROM missing_data_log l
+          WHERE l.side_id = m.side_id AND l.field_name = 'troop_total'
+      )
+    """
+)
+
+# Every troop_total row's class, oldest first within a side, to spot copies
+# left by older runs and a latest row that classify has not yet resolved.
+_LOAD_TROOP_ROW_CLASSES = text(
+    """
+    SELECT side_id, CAST(missingness_class AS TEXT)
+    FROM missing_data_log
+    WHERE field_name = 'troop_total' AND side_id IS NOT NULL
+    ORDER BY side_id, log_id
     """
 )
 
@@ -136,13 +160,40 @@ def load_commanders(conn: Any) -> dict[int, str]:
 def load_mnar_side_ids(conn: Any) -> set[int]:
     """Load sides whose troop row is classified missing-not-at-random.
 
+    Only the latest ``troop_total`` row of a side counts, so a side whose latest
+    row is ``'unclassified'`` is not MNAR even if an older row said so. Both that
+    case and sides holding several rows are logged as warnings: either means the
+    log is not in the one-row-per-side state the stages maintain.
+
     Args:
         conn: An open database connection.
 
     Returns:
         Their side ids.
     """
+    _warn_on_irregular_rows(conn)
     return {int(r[0]) for r in conn.execute(_LOAD_MNAR).fetchall()}
+
+
+def _warn_on_irregular_rows(conn: Any) -> None:
+    """Warn about sides with several troop rows or an unclassified latest row."""
+    classes: dict[int, list[str]] = {}
+    for side_id, cls in conn.execute(_LOAD_TROOP_ROW_CLASSES).fetchall():
+        classes.setdefault(int(side_id), []).append(str(cls))
+    multi = sorted(s for s, rows in classes.items() if len(rows) > 1)
+    unclassified = sorted(s for s, rows in classes.items() if rows[-1] == "unclassified")
+    if multi:
+        logger.warning(
+            "impute_mnar_sides_with_several_troop_rows",
+            sides=len(multi),
+            example_side_ids=multi[:_WARN_EXAMPLE_LIMIT],
+        )
+    if unclassified:
+        logger.warning(
+            "impute_mnar_latest_row_unclassified",
+            sides=len(unclassified),
+            example_side_ids=unclassified[:_WARN_EXAMPLE_LIMIT],
+        )
 
 
 def load_sides_with_troop_reports(conn: Any) -> set[int]:

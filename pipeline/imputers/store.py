@@ -31,8 +31,11 @@ logger = structlog.get_logger()
 
 _NOTE_PREFIX = "imputed_scale="
 
-# A previous run's prefix is stripped before the new one is added, so re-runs
-# replace the scale note instead of stacking one per run.
+# The scale note is APPENDED, so another stage's note stays first and its
+# `notes LIKE 'prefix%'` matching (reconcile's withheld and gap rows) still
+# works after impute has touched the row. A previous run's note is stripped
+# first, wherever it sits (the trailing form this writes, or the leading form an
+# older database holds), so re-runs replace the scale note instead of stacking.
 _UPDATE = text(
     """
     UPDATE missing_data_log SET
@@ -41,8 +44,19 @@ _UPDATE = text(
         imputed_value     = :value,
         imputed_lo        = :lo,
         imputed_hi        = :hi,
-        notes             = :note || regexp_replace(
-                                COALESCE(notes, ''), '^imputed_scale=[a-z]+[^;]*; ?', ''
+        notes             = concat_ws(
+                                '; ',
+                                NULLIF(
+                                    regexp_replace(
+                                        regexp_replace(
+                                            COALESCE(notes, ''),
+                                            '^imputed_scale=[a-z]+[^;]*; ?', ''
+                                        ),
+                                        '(; )?imputed_scale=[a-z]+[^;]*$', ''
+                                    ),
+                                    ''
+                                ),
+                                CAST(:note AS TEXT)
                             )
     WHERE side_id = :side_id AND field_name = 'troop_total'
     """
@@ -104,18 +118,18 @@ def imputation_method(scale: str) -> str:
 
 
 def _note(scale: str, n_rounds: int) -> str:
-    """The notes prefix that states the scale and what the interval rests on.
+    """The notes suffix that states the scale and what the interval rests on.
 
     No semicolon inside the parenthesis: the update statement strips a previous
-    prefix up to the first one.
+    note up to the next semicolon or the end of the text.
     """
     interval = f"imputed_lo and imputed_hi are the 2.5 and 97.5 percentiles of {n_rounds} rounds"
     if scale == "neutral":
         return (
             f"{_NOTE_PREFIX}neutral (regime-neutral log ratio scale, for force ratios only, "
-            f"not a troop count, {interval}); "
+            f"not a troop count, {interval})"
         )
-    return f"{_NOTE_PREFIX}published (published troop scale, {interval}); "
+    return f"{_NOTE_PREFIX}published (published troop scale, {interval})"
 
 
 def write_imputed_log(

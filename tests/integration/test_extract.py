@@ -765,5 +765,4 @@ def test_stale_removal_counts_rows_extract_did_not_own(conn: Any) -> None:
         "troop_reports": 1,
         "casualty_reports": 0,
         "battle_commanders": 1,
-        "missing_data_log": 0,
     }

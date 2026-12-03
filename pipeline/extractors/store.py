@@ -227,14 +227,11 @@ _FIND_SIDES_WITH_LLM_ROWS = text(
     "UNION SELECT side_id FROM battle_commanders WHERE side_id = ANY(CAST(:ids AS INT[])) "
     "AND CAST(extraction_method AS TEXT) = ANY(CAST(:methods AS TEXT[]))"
 )
-# Extract writes no commanders, and only un-imputed missing rows; anything
-# else on a stale side belongs to another stage or to a person.
+# Extract writes no commanders; anything else on a stale side belongs to
+# another stage or to a person. Its missing_data_log rows, imputed or not, are
+# all cleared on a rewrite, so they are not counted as foreign.
 _COUNT_FOREIGN_COMMANDERS = text(
     "SELECT COUNT(*) FROM battle_commanders WHERE side_id = ANY(CAST(:ids AS INT[]))"
-)
-_COUNT_FOREIGN_MISSING = text(
-    "SELECT COUNT(*) FROM missing_data_log WHERE side_id = ANY(CAST(:ids AS INT[])) "
-    "AND was_imputed = TRUE"
 )
 _STALE_DEPENDENT_TABLES: Final[tuple[str, ...]] = (
     "missing_data_log",
@@ -275,9 +272,12 @@ _INSERT_CASUALTY = text(
     """
 )
 
-_CLEAR_MISSING = text(
-    "DELETE FROM missing_data_log WHERE battle_id = :battle_id AND was_imputed = FALSE"
-)
+# Every row of the battle goes, imputed ones included. Extract re-inserts the
+# gap rows, so an imputed row left behind would sit beside its replacement,
+# carry the previous run's missingness class (classify only moves a row out of
+# 'unclassified' once) and, via impute's side-wide UPDATE, look current. Impute
+# and classify rewrite their parts on the next run of those stages.
+_CLEAR_MISSING = text("DELETE FROM missing_data_log WHERE battle_id = :battle_id")
 _STORED_OUTCOMES = text(
     "SELECT side_id FROM battle_sides WHERE battle_id = :battle_id AND outcome IS NOT NULL"
 )
@@ -622,9 +622,6 @@ def _delete_sides(conn: Any, battle_id: int, stale: list[Any], counts: ExtractWr
     }
     non_extract["battle_commanders"] = int(
         conn.execute(_COUNT_FOREIGN_COMMANDERS, {"ids": ids}).scalar_one()
-    )
-    non_extract["missing_data_log"] = int(
-        conn.execute(_COUNT_FOREIGN_MISSING, {"ids": ids}).scalar_one()
     )
 
     conn.execute(_DETACH_STALE_PARENTS, {"ids": ids})
