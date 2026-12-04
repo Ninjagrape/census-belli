@@ -10,7 +10,7 @@ from pipeline.reporters.disclosures import (
 NEW_DISCLOSURE_MARKERS = (
     "hard censoring at the floor",
     "Ajnadayn (634)",
-    "force-ratio coefficient is lower",
+    "force-ratio coefficient is 0.73",
     "Imputed troop numbers differ",
 )
 

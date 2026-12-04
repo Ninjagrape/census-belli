@@ -89,24 +89,35 @@ STATIC_DISCLOSURES: Final[tuple[str, ...]] = (
     "its cavalry, so the side is understated.",
     "The Pompeian side at Ruspina (46 BC) is set to a range of 10,500 to 42,500: the low end "
     "counts only the cavalry, and the high end adds the light infantry reported in Bellum "
-    "Africum, an ancient and probably inflated figure.",
+    "Africum, an ancient and probably inflated figure. The model places the side at about "
+    "20,600.",
+    "The Transjordanian side at Jerusalem (1948) is set to 3,500 to 5,000, counting the Arab "
+    "Legion and Palestinian militia in the city fighting. The Egyptian units at Ramat Rachel "
+    "are treated as outside the battle, and the infobox figure of 6,000 Jordanians is uncited.",
+    "Antony's side at Alexandria (30 BC) is a floor of 28,000, which is probably the nominal "
+    "strength of his legions. His cavalry and fleet defected during the battle, so the force "
+    "that fought may have been smaller than the floor, and the 6,000 Egyptian troops in some "
+    "accounts have no traceable source.",
     "Chaeronea (338 BC): the stored casualty figure for the Athenian-Theban side (490) "
     "understates its losses; Diodorus 16.86 gives more than 1,000 Athenians killed and 2,000 "
     "captured, and the Thebans also lost heavily, so the figure is a lower bound of unknown "
     "size. Casualties do not enter the model or the ranking.",
-    "Thirteen troop figures stated as minimums ('at least', 'more than') and about a dozen "
-    "floors derived from incomplete arm lists each get their own excess above the floor. "
-    "The data say almost nothing about either excess (posterior contraction 0.20 or less), "
-    "so how far those sides sit above their floor is a prior choice. Refitting with hard "
-    "censoring at the floor instead left the top 50 unchanged and moved no top-10 general by "
-    "more than a tenth of their WAR sd.",
+    "Fourteen troop figures stated as minimums ('at least', 'more than') and eleven floors that "
+    "are either derived from incomplete arm lists or set by review each get their own excess "
+    "above the floor. The data say almost nothing about either excess (posterior contraction "
+    "0.20 or less), so how far those sides sit above their floor is a prior choice. In an "
+    "earlier fit, hard censoring at the floor instead left the top 50 unchanged and moved no "
+    "top-10 general by more than a tenth of their WAR sd.",
+    "Where an infobox lists every component of an army, the sum is treated as a point estimate "
+    "(47 sides), so the infobox is taken as complete. Where the list is incomplete, or its "
+    "contingents may overlap, the sum is used only as a floor.",
     "One reconciled side, the Byzantine army at Ajnadayn (634), has an interval that lies "
     "between its two source figures (10,000 and c. 20,000) without covering either.",
-    "The force-ratio coefficient is lower than in earlier fits (0.73 against 0.77) because "
-    "sides known only by a floor are now imputed from the floor itself rather than from "
-    "outcome-informed priors. Some credit for winning therefore moves from army size to "
-    "commander skill, and most top-50 generals rise slightly (median change +0.01 WAR, none "
-    "by more than 0.19 of their WAR sd).",
+    "The force-ratio coefficient is 0.73, lower than the 0.77 in fits before sides known only "
+    "by a floor were imputed from the floor itself rather than from outcome-informed priors. "
+    "Some credit for winning therefore moves from army size to commander skill. Compared with "
+    "the previous fit, the top 50 contains the same generals, none of them moves more than "
+    "three places, and none moves by more than 0.13 of their WAR sd.",
     "Imputed troop numbers differ from observed ones within several eras, which is expected "
     "when small, obscure battles are both smaller and less documented.",
     INTERVAL_METHOD_NOTE,

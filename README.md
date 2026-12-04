@@ -10,11 +10,11 @@ framework and rebuilds the data and the statistics underneath it.
 
 > **Status: draft ranking.** All nine pipeline stages run end to end on a
 > 1,652-battle corpus with 541 cited manual corrections applied. The current
-> fit (model run 469, December 2026) converges, predicts held-out battles at
-> 69% accuracy, and passed both a statistical review and a domain review. It
+> fit (model run 557, December 2026) converges, predicts held-out battles at
+> 68% accuracy, and passed both a statistical review and a domain review. It
 > rebuilt troop totals from infobox component lists and gave "at least"
-> figures their own floor model, and it kept the same top 20 as run 337 with
-> three swaps of neighbours. The ranking
+> figures their own floor model, and it kept the top 20 of run 337 except that
+> Souham replaces Totila at 20. The ranking
 > is still marked a draft while the remaining caveats are open. Treat the
 > numbers below as a draft. See [Findings so far](#findings-so-far)
 > and [Known limitations](#known-limitations).
@@ -222,7 +222,7 @@ review of the inference.
 
 ## Findings so far
 
-**Draft.** Model run 469, December 2026, on the 1,652-battle corpus with 541
+**Draft.** Model run 557, December 2026, on the 1,652-battle corpus with 541
 corrections applied. The model credits 1,523 battles and 2,853 generals; 511
 have three or more credited battles and form the headline ranking. Every
 row's interval overlaps the next row's, so neighbouring positions are not
@@ -231,26 +231,26 @@ are in the report the pipeline writes (`data/<corpus>/processed/report/`).
 
 | # | General | Battles | WAR (95% interval) |
 |---|---|---|---|
-| 1 | Napoleon | 77 | 15.5 (10.9 to 19.9) |
-| 2 | Khalid ibn al-Walid * | 33 | 11.1 (8.3 to 13.9) |
-| 3 | Julius Caesar | 21 | 8.6 (5.4 to 11.4) |
-| 4 | Duke of Wellington | 31 | 7.3 (3.8 to 10.6) |
-| 5 | Hannibal | 26 | 6.3 (2.3 to 10.2) |
-| 6 | Alexander the Great | 16 | 4.5 (2.6 to 6.5) |
-| 7 | Frederick II of Prussia | 22 | 4.3 (0.6 to 7.8) |
-| 8 | Jean-de-Dieu Soult | 30 | 4.1 (1.2 to 6.9) |
-| 9 | André Masséna | 37 | 3.3 (0.9 to 5.6) |
-| 10 | Louis-Gabriel Suchet | 18 | 3.1 (0.5 to 5.5) |
+| 1 | Napoleon | 77 | 15.6 (11.0 to 20.1) |
+| 2 | Khalid ibn al-Walid * | 33 | 11.2 (8.4 to 14.0) |
+| 3 | Julius Caesar | 21 | 8.5 (5.3 to 11.3) |
+| 4 | Duke of Wellington | 31 | 7.3 (3.7 to 10.7) |
+| 5 | Hannibal | 26 | 6.3 (2.3 to 10.3) |
+| 6 | Alexander the Great | 16 | 4.6 (2.6 to 6.5) |
+| 7 | Frederick II of Prussia | 22 | 4.4 (0.6 to 7.9) |
+| 8 | Jean-de-Dieu Soult | 30 | 4.0 (1.2 to 6.8) |
+| 9 | André Masséna | 37 | 3.3 (1.0 to 5.7) |
+| 10 | Louis-Gabriel Suchet | 18 | 3.0 (0.5 to 5.5) |
 | 11 | Nathan Bedford Forrest | 18 | 2.8 (0.9 to 4.6) |
-| 12 | Yi Sun-sin | 12 | 2.6 (1.0 to 4.4) |
-| 13 | Michel Ney | 35 | 2.6 (0.6 to 4.8) |
-| 14 | Marcus Claudius Marcellus ** | 5 | 2.5 (1.0 to 3.6) |
-| 15 | Joachim Murat | 20 | 2.1 (0.6 to 3.5) |
+| 12 | Yi Sun-sin | 12 | 2.6 (0.9 to 4.5) |
+| 13 | Michel Ney | 35 | 2.6 (0.5 to 4.8) |
+| 14 | Marcus Claudius Marcellus ** | 5 | 2.5 (1.0 to 3.7) |
+| 15 | Joachim Murat | 20 | 2.1 (0.7 to 3.5) |
 | 16 | Belisarius | 12 | 2.1 (0.4 to 3.8) |
-| 17 | Louis-Nicolas Davout | 18 | 2.0 (0.8 to 3.1) |
-| 18 | Charles XIV John of Sweden | 14 | 2.0 (0.6 to 3.2) |
-| 19 | Jean Baptiste Kléber | 12 | 1.9 (0.2 to 3.6) |
-| 20 | Totila | 6 | 1.9 (0.2 to 3.5) |
+| 17 | Charles XIV John of Sweden | 14 | 2.0 (0.7 to 3.2) |
+| 18 | Jean Baptiste Kléber | 12 | 1.9 (0.2 to 3.6) |
+| 19 | Louis-Nicolas Davout | 18 | 1.9 (0.7 to 3.0) |
+| 20 | Joseph Souham | 7 | 1.9 (0.7 to 2.9) |
 
 \* His Iraq campaign of 633 rests largely on one late tradition (Sayf ibn
 Umar), and his overall command at several Syrian battles is disputed in the
@@ -263,16 +263,18 @@ sources.
 - The fit is sound: every imputation round converged, and the statistical
   review passed the sampler, pooling, imputation and WAR arithmetic, with
   notes.
-- Held-out accuracy is 69% on 1,409 battles (against 50% for orientation-free
+- Held-out accuracy is 68% on 1,409 battles (against 50% for orientation-free
   prediction), with a Brier score of 0.20. The 75% of the earlier
   236-battle fit is not comparable: that corpus was much smaller and built
   around famous careers.
 - The top of the ranking is stable: the refit-to-refit noise floor keeps 19 of
   the top 20, and every refitted sensitivity variant keeps the top set.
-  Against run 337 the top 20 has the same members (Ney and Yi Sun-sin,
-  Belisarius and Murat, Davout and Charles XIV each swap neighbouring places),
+  Against run 337 the top 20 differs by one member (Souham replaces Totila;
+  Ney and Yi Sun-sin, Belisarius and Murat, Davout and Charles XIV swap
+  neighbouring places),
   and against the previous refit the top 50 gained and lost no one, with no
-  general moving more than four places.
+  general moving more than three places and none by more than 0.13 of
+  their WAR sd.
 - Sides with only an "at least" figure or a partial list of contingents are
   modelled as floors with an unknown excess above them. Refitting with hard
   censoring at the floor instead left the top 50 unchanged and moved no top-10
@@ -293,9 +295,9 @@ sources.
   outside the largest connected group of battles and are placed relative to
   it by the shared skill prior alone.
 - **Troop numbers.** Only 24 of 3,049 credited sides have a total reconciled
-  from two or more independent sources; 947 are imputed. Where an infobox
+  from two or more independent sources; 943 are imputed. Where an infobox
   lists every contingent, the sum is taken as the whole force, so a list that
-  omits a contingent understates that side. 30 sides report casualties above
+  omits a contingent understates that side. 32 sides report casualties above
   their troop total, usually because the casualty figure counts civilians or
   prisoners or covers a wider scope.
 - **Ajnadayn (634).** The reconciled Byzantine total lies between its two
@@ -307,15 +309,16 @@ sources.
 - **The article prose was not read.** Everything comes from infoboxes,
   structured data and targeted requests.
 
-**Changes in this refit.** Troop totals are now built from infobox component
-lists where no total is stated: a complete list gives the whole force, a
-partial one a floor. Bracketed alternative figures, non-combatants and
-ambiguous reserves are left out of the sums. Three unsourced infobox figures
-(Caesarea 654, Germanikeia, Lycus) were dropped by hand, and those sides are
-now imputed. Where an arm appears twice on one side, the larger figure is kept
-as a floor; this undercounts four sides whose repeats are separate
-contingents (Ruspina, both sides at Wandiwash, Upper Baetis), to be corrected
-in the next refit.
+**Changes in this refit.** Five troop figures were set by overrides from a
+web-checked review: Jerusalem 1948 (Transjordan 3,500 to 5,000), Alexandria 30
+BC (Antony, a floor of 28,000), Fort Beausejour (France 400 to 500, Britain
+2,270 to 2,670) and Fort Ligonier (France 440 to 590). This takes the small fort
+garrisons out of the pooled floor excess, which falls from 0.57 to 0.37. Troop
+totals are still built from infobox component lists where no total is stated: a
+complete list gives the whole force (47 sides), a partial one or one whose
+contingents may overlap a floor. Bracketed alternative figures, non-combatants
+and ambiguous reserves are left out of the sums. Ruspina is now a range of
+10,500 to 42,500, with the model placing the Pompeian side at about 20,600.
 
 **Chaeronea casualties.** The stored casualty figure for the Athenian-Theban
 side understates its losses. Diodorus (16.86) records more than 1,000

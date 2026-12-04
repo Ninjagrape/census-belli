@@ -4016,3 +4016,49 @@ entries:
     source: "Wikipedia, 'Battle of the Upper Baetis', infobox (12,000+ infantry, 1,500+ cavalry, 3,000 Numidian cavalry under Masinissa, 7,500 Iberians) and text (Mago 13,500); Wikipedia, 'Indibilis and Mandonius' (7,500 Suessetani); Livy 25.32-36 not read directly"
     note: "Three Carthaginian armies (Hasdrubal Barca, Hasdrubal Gisco, Mago), Masinissa's Numidians and Indibilis's Suessetani; the components sum to 24,000 and the '+' marks them as minimums, so a floor. The derived floor (15,000) kept only infantry and the Numidians. Whether the 1,500 cavalry includes the Numidians is unchecked; Livy gives no totals, so the infobox figures are probably modern reconstructions. Needs the floor override form (refit 16). Confidence: low."
     reviewed: {by: lee, "on": 2026-12-03}
+
+  - id: ov-0771
+    kind: troop_strength
+    target: {battle: Battle_for_Jerusalem-64750e9955, side: Transjordan}
+    value: {low: 3500, high: 5000}
+    scope: engaged
+    source: "Wikipedia, 'Battle for Jerusalem (1948)', infobox (6,000 Jordanian, 2,000 Egyptian, 500 Palestinian militia, all [citation needed]); War History Online, 2018-10-08 (Arab Legion about 8,000 in May 1948, nearly half committed to Jerusalem; Egyptian units joined the Legion south of the city for the 21 May assault on Ramat Rachel); daat.ac.il, Lapidot (5,000 Legion in Palestine, 3,500 in the Jerusalem district; search snippet only, not fetched)"
+    note: "The derived floor 8,500 sums three uncited infobox figures. The 2,000 Egyptians fought at the southern fringe (Ramat Rachel), outside the battle as the article describes it, and the 6,000 Jordanians is above any sourced Legion count for Jerusalem. Legion 3,500-4,000 plus the 500 militia gives 4,000-4,500; the range is widened to 3,500-5,000 for the unverified sources. Reconcile settled at 11,919 (6,717-35,700). Confidence: low-medium."
+    reviewed: {by: lee, "on": 2026-12-04}
+
+  - id: ov-0772
+    kind: troop_strength
+    target: {battle: Battle_of_Alexandria_30_BC-a865fc6836, side: "Antony's forces"}
+    value: {floor: 28000}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Alexandria (30 BC)', infobox (28,000 Roman legionaries, 6,000 Egyptian troops; Octavian 44,000), all uncited; Plutarch, Antony 74-76 and Cassius Dio 51.5-10 not read directly"
+    note: "No retrievable source supports the 6,000 Egyptians, so the derived floor 34,000 is cut to the legionary figure alone. 28,000 is probably a nominal strength of five or six legions, and Antony's cavalry and fleet defected during the battle, so the engaged force may have been smaller; a floor is kept because no source gives an upper count. Reconcile settled at 39,615 (16,145-146,064). Confidence: low."
+    reviewed: {by: lee, "on": 2026-12-04}
+
+  - id: ov-0773
+    kind: troop_strength
+    target: {battle: Battle_of_Fort_Beaus_jour-30032c9718, side: Kingdom of France}
+    value: {low: 400, high: 500}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Fort Beauséjour', infobox (162 troupes de la Marine, 300 Acadian militia, Mi'kmaq unnumbered); Parks Canada, 'Siege of Fort Beauséjour 1755' (British assumed a garrison of 150 under Vergor; 250-300 Acadians present against 1,000 expected; some Indigenous people in the fort, no figure)"
+    note: "Regulars 150-200 plus 250-300 Acadians (largely compelled to serve) gives about 400-500, including militia and the uncounted Mi'kmaq as a margin. The garrison was a near-complete count but no muster figure was found, so a range rather than a point. Reconcile settled at 837 (255-7,877) on the derived floor 462. Confidence: medium."
+    reviewed: {by: lee, "on": 2026-12-04}
+
+  - id: ov-0774
+    kind: troop_strength
+    target: {battle: Battle_of_Fort_Beaus_jour-30032c9718, side: Kingdom of Great Britain}
+    value: {low: 2270, high: 2670}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Fort Beauséjour', infobox (270 British army, 2,000 New England militia) and text (about 400 more joined at Fort Lawrence on 2 June); Parks Canada, 'Siege of Fort Beauséjour 1755' (270 regulars, about 2,000 New England provincials)"
+    note: "The infobox sum is right in scope; the Fort Lawrence reinforcement may add up to 400. Reconcile settled at 2,018 (930-8,634), below the derived floor 2,270. Confidence: medium."
+    reviewed: {by: lee, "on": 2026-12-04}
+
+  - id: ov-0775
+    kind: troop_strength
+    target: {battle: Battle_of_Fort_Ligonier-a3e5602479, side: Kingdom of France}
+    value: {low: 440, high: 590}
+    scope: engaged
+    source: "Wikipedia, 'Battle of Fort Ligonier', infobox (about 440 troupes de la marine and militia, 150 Delaware); Society of Colonial Wars in Pennsylvania, 'Battle of Fort Ligonier, 12 October 1758' (same figures, uncited, not independent)"
+    note: "The 590 counts the Delaware allies; 440 is the French and Canadian force alone. These are infobox estimates, not a muster. The article's '251' for Aubry's column and Burd's higher contemporary estimate are unresolved. Reconcile settled at 992 (325-7,349) on the derived floor 590. Confidence: medium-low."
+    reviewed: {by: lee, "on": 2026-12-04}
+
