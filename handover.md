@@ -15,7 +15,7 @@ Last updated: 2026-12-04 (see §000 "2026-12-04 release work").
 
 ## 000. 2026-10-29/30: corpus3 seed, overrides ov-0101..0104, crawl
 
-- **2026-12-04 release work (resume here). Refit 17 committed (57868b3, not pushed). §1, §6, §7 and §10 rewritten for corpus3 run 557; README stage table, stability line, project status, troop-figure and namesake limitations updated, override count 541 -> 550 (README had refit 15's count).** Stability line checked against evaluate run for 557: noise floor 19/20, variants 14..20 of 20 (observed_only lowest). CI: origin cf942d3 failed (ruff I001, fixed since; PostgreSQL suite failed, cause unknown without auth). Local ruff 0.15.20 vs CI pin 0.17.0; HEAD passes 0.17.0. Non-model suite on `general_war` at 57868b3: 3800 passed, 0 failed, 0 skipped (43 min, local Python 3.14; CI runs 3.11), mypy clean on 180 files, so the cf942d3 suite failure does not reproduce locally on HEAD. **Next:** §7.
+- **2026-12-04 release work (resume here). Refit 17 (57868b3) and these docs (7df4322) committed and pushed. §1, §6, §7 and §10 rewritten for corpus3 run 557; README stage table, stability line, project status, troop-figure and namesake limitations updated, override count 541 -> 550 (README had refit 15's count).** Stability line checked against evaluate run for 557: noise floor 19/20, variants 14..20 of 20 (observed_only lowest). CI: origin cf942d3 failed (ruff I001, fixed since; PostgreSQL suite failed, cause unknown without auth). Local ruff 0.15.20 vs CI pin 0.17.0; HEAD passes 0.17.0. Non-model suite on `general_war` at 57868b3: 3800 passed, 0 failed, 0 skipped (43 min, local Python 3.14; CI runs 3.11), mypy clean on 180 files, so the cf942d3 suite failure does not reproduce locally on HEAD. CI on pushed 7df4322: all four jobs green. **Next:** §7 item 2 (gold sets).
 - **2026-12-04 evening. Refit 17 DONE, model 557 is the new draft, BMR PASS WITH DISCLOSURES; disclosures, README and report updated, UNCOMMITTED.** Runs: reconcile 514 (reports_honoured 1/20, Ajnadayn side 137, accepted), impute 515, joint 556, pooled 557 (40 rounds, rhat 1.0067, ESS 1113, 0 div, beta_force 0.732); classify no deferrals; warnings distributional_check and top_generals_cross_component 23/50 as before; report re-run after the disclosure edit (log `_d_`). lambda_lower[derived_partial] 0.568 -> 0.367 (contraction 0.197), bound_derived_partial 11, bound_stated 14, closed points 47; extract tally identical to refit 16. missing_data_log side-level duplicates 0 (13 literal groups, all per-mention commander rows). Band 557 vs 469: 50/50, median 0.0198, max 0.130 (Davout), rank move 3; vs 513: median 0.0133, max 0.087, rank move 4 (Bulow, ranks 45-49); BMR: noise, no overridden battle is theirs. Disclosures: Fourteen/eleven floors sentence, 47 closed-list points, Ruspina about 20,600, force 0.73 with no move above three places or 0.13 sd, Jerusalem 1948 and Alexandria 30 BC sentences. README to run 557 (held-out 68%, Souham replaces Totila at 20; "noise floor keeps 19 of top 20" not re-checked). Unit 3,408 pass, ruff clean. Backup `..._20261204_post_refit17`. Low notes: Alexandria Antony interval low 16,236 under the soft 28,000 floor; Lake George France 1,542 just above ov-0765. **Next:** user commits; then release work (README status/limitations, handover §1/§7/§10 stale, CI, gold sets) or the 45,250-passage prose LLM pass.
 - **2026-12-04 later. Overrides ov-0771..0775 added (lee approved 2026-12-04), refit 17 run.** Web-checked historiography (Sonnet, WebSearch/WebFetch, mostly Wikipedia and Parks Canada, no scholarly counts): Jerusalem 1948 Transjordan 3,500-5,000 (Egyptians at Ramat Rachel out of scope, 6,000 uncited), Alexandria 30 BC Antony floor 28,000 (6,000 Egyptians unsupported; Plutarch/Dio not read), Beausejour France 400-500 and Britain 2,270-2,670, Ligonier France 440-590; Lake George France already ov-0765. User chose ranges for the garrisons, which takes them out of the derived_partial pool. Backup `..._20261204_pre_refit17`. Scripts c3run.py, q.py, band.py copied to session scratchpad `272179183735/scratchpad/`. Leg a log `data/corpus3/logs/corpus3_refit17_a_20261204.log`.
 - **2026-12-04. Refit 16 RAN (from extract on ceda1ee); BMR PASS WITH DISCLOSURES; not yet published (disclosures + README not updated).** Worktrees armrepeat/floorov and their wip/* branches removed; dangling model_runs 4, 101, 163, 425 deleted (user approved, after backup). Unit suite 3,408 pass (full). Backups `..._20261203_pre_refit16`, `..._20261204_post_classify16`, `..._20261204_post_refit16`. Runner copied to session scratchpad `420991255210/scratchpad/c3run.py` (same as 2026-11-15 description); band script `band.py` there.
@@ -674,8 +674,8 @@ Approved design and user decisions: `docs/handover/07-next-sessions-plan.md`
 
 ## 1. Current state
 
-- **`main`** at 57868b3 (refit 17), committed, **not pushed**: `origin/main`
-  is cf942d3 (refit 15). Holds every stage, 550 cited overrides in
+- **`main`** at 7df4322 (refit 17 plus release docs), pushed, CI green
+  (2026-12-04). Holds every stage, 550 cited overrides in
   `config/overrides.yaml` (ov-0001..0775 with gaps; 106 extract, 374 resolve, 70 classify), Alembic head
   `f2a3b4c5d6e7`.
 - **Corpus** `general_war_corpus3`: 1,652 battles in scope. **Model run 557 is
@@ -728,15 +728,12 @@ on `GENERAL_WAR_LIVE_CRAWL=1` / `GENERAL_WAR_LIVE_LLM=1`.
 ## 7. Next steps, in order
 
 Refit 17 is done and reviewed; the work now is release, not refits.
-1. **CI.** The last pushed commit (cf942d3) failed CI: ruff (one I001 in
-   `tests/unit/test_reporters_disclosures_refit15.py`, already fixed on
-   main) and the PostgreSQL suite (cause unknown: job logs need GitHub auth).
-   Locally on 57868b3 the suite is green (3800 passed, 0 skipped, 2026-12-04),
-   so the next step is the user pushing and checking the Actions run; if the
-   suite job still fails, suspect a Python 3.11 vs 3.14 or lock-file
-   difference and read the job log while signed in. `gh` is not installed; the public
-   API (`api.github.com/repos/Ninjagrape/census-belli/actions/runs`, and
-   `/check-runs/<job id>/annotations`) gives run and step status without auth.
+1. **CI: done.** 7df4322 (pushed 2026-12-04) is green on all four jobs
+   (lint and type check, Alembic round-trip, PostgreSQL suite, MCMC recovery;
+   about 70 min). cf942d3 had failed (ruff I001 and the suite job, cause never
+   read). `gh` is not installed; the public API
+   (`api.github.com/repos/Ninjagrape/census-belli/actions/runs`, then
+   `/runs/<id>/jobs`) gives job and step status without auth.
 2. **Gold sets.** The user reviews the agent-built gold sets (or decides to
    disclose them as unreviewed); build an extraction gold set if
    `/extraction-eval` is to mean anything.
@@ -766,8 +763,7 @@ reconciled from two or more sources and 943 are imputed; WAR is shared side
 performance, so subordinates inherit their leader's results; whole centuries
 have no credited battle; the article prose was not read.
 
-Not proven: a final ranking; any billed API call; CI on refits 16 and 17
-(never pushed) or green CI on refit 15 (failed); gate thresholds beyond
+Not proven: a final ranking; any billed API call; gate thresholds beyond
 fixtures and this corpus. The gold sets are agent-built and unreviewed.
 
 ## Map: open only what the task needs
