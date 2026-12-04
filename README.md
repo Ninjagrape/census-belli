@@ -8,16 +8,13 @@ math proves it"](https://towardsdatascience.com/napoleon-was-the-best-general-ev
 which borrowed baseball's WAR framework for generals. This project keeps the
 framework and rebuilds the data and the statistics underneath it.
 
-> **Status: draft ranking.** All nine pipeline stages run end to end on a
-> 1,652-battle corpus with 550 cited manual corrections applied. The current
-> fit (model run 557, December 2026) converges, predicts held-out battles at
-> 68% accuracy, and passed both a statistical review and a domain review. It
-> rebuilt troop totals from infobox component lists and gave "at least"
-> figures their own floor model, and it kept the top 20 of run 337 except that
-> Souham replaces Totila at 20. The ranking
-> is still marked a draft while the remaining caveats are open. Treat the
-> numbers below as a draft. See [Findings so far](#findings-so-far)
-> and [Known limitations](#known-limitations).
+> **Status: first release (model run 557, December 2026).** All nine pipeline
+> stages run end to end on a 1,652-battle corpus with 550 cited manual
+> corrections applied. The fit converges, predicts held-out battles at 68%
+> accuracy, and passed both a statistical review and a domain review with
+> disclosures, which the report carries. The ranking is an estimate with wide
+> intervals, and it is only as good as the corpus underneath it: read it with
+> the [Findings](#findings) and [Known limitations](#known-limitations).
 
 ## What this adds to the original
 
@@ -89,7 +86,7 @@ re-running a stage means re-running every stage after it.
 | 6 | `impute` | Multiple imputation of troop strengths (40 rounds) | Built, run, converged; the per-era distribution check warns |
 | 7 | `model` | Hierarchical Bayesian Bradley-Terry fit per round, pooled; WAR | Built, run, converged (1,523 of 1,652 battles) |
 | 8 | `evaluate` | Held-out prediction, predictive checks, sensitivity analysis | Built, run, 5 of 5 gates pass |
-| 9 | `report` | Rankings with credible intervals, interactive explorer | Built, run, every gate passes; a draft |
+| 9 | `report` | Rankings with credible intervals, interactive explorer | Built, run, every gate passes |
 
 Between stages the orchestrator runs that stage's quality gates, real SQL
 against the database or checks on the stage's own artefacts, and halts if an
@@ -205,7 +202,7 @@ the infobox leaves to the prose. These go in `config/overrides.yaml`, one
 entry per correction, each with a citation and a reviewer. The stage that
 owns each field re-applies its entries on every run, after its own logic, and
 a gate fails the run if any entry stops matching its target. The current file
-holds 503 entries, drafted by a domain-review agent and read and approved by
+holds 550 entries, drafted by a domain-review agent and read and approved by
 the project owner.
 
 ### Evaluation and review
@@ -220,9 +217,9 @@ whether the top of the ranking survives them. Before any ranking is read, two
 independent reviews run: a historiography review of the data and a Bayesian
 review of the inference.
 
-## Findings so far
+## Findings
 
-**Draft.** Model run 557, December 2026, on the 1,652-battle corpus with 550
+Model run 557, December 2026, on the 1,652-battle corpus with 550
 corrections applied. The model credits 1,523 battles and 2,853 generals; 511
 have three or more credited battles and form the headline ranking. Every
 row's interval overlaps the next row's, so neighbouring positions are not
@@ -433,11 +430,11 @@ statistical and the domain review passed run 557 with disclosures, and those
 disclosures are in the report. The unit suite (about 3,400 tests) passes and
 the statistical recovery tests pass on synthetic data.
 
-Not yet proven: a final ranking (the draft above stays a draft while the
-caveats under Known limitations are open); any billed API call; quality-gate
-thresholds beyond fixtures and this one corpus. The gold sets used to check
-extraction, resolution and reconciliation were built by agents and are not
-yet reviewed by a person.
+Not proven: any billed API call; quality-gate thresholds beyond fixtures and
+this one corpus. The gold sets used to check extraction, resolution and
+reconciliation were built by agents and have not been reviewed by a person,
+so the accuracy figures they produce are agent-checked only. There is no
+gold set for extraction yet.
 
 ## Known limitations
 
