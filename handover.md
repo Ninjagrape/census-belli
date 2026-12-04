@@ -11,11 +11,12 @@ would otherwise get it wrong. Session narratives go in
 Code comments cite "handover §9.3" (a file in `docs/handover/`) and
 "handover-log §16" (a file in `docs/handover-log/`).
 
-Last updated: 2026-12-03 (see §000 "2026-12-03").
+Last updated: 2026-12-04 (see §000 "2026-12-04 release work").
 
 ## 000. 2026-10-29/30: corpus3 seed, overrides ov-0101..0104, crawl
 
-- **2026-12-04 evening (resume here). Refit 17 DONE, model 557 is the new draft, BMR PASS WITH DISCLOSURES; disclosures, README and report updated, UNCOMMITTED.** Runs: reconcile 514 (reports_honoured 1/20, Ajnadayn side 137, accepted), impute 515, joint 556, pooled 557 (40 rounds, rhat 1.0067, ESS 1113, 0 div, beta_force 0.732); classify no deferrals; warnings distributional_check and top_generals_cross_component 23/50 as before; report re-run after the disclosure edit (log `_d_`). lambda_lower[derived_partial] 0.568 -> 0.367 (contraction 0.197), bound_derived_partial 11, bound_stated 14, closed points 47; extract tally identical to refit 16. missing_data_log side-level duplicates 0 (13 literal groups, all per-mention commander rows). Band 557 vs 469: 50/50, median 0.0198, max 0.130 (Davout), rank move 3; vs 513: median 0.0133, max 0.087, rank move 4 (Bulow, ranks 45-49); BMR: noise, no overridden battle is theirs. Disclosures: Fourteen/eleven floors sentence, 47 closed-list points, Ruspina about 20,600, force 0.73 with no move above three places or 0.13 sd, Jerusalem 1948 and Alexandria 30 BC sentences. README to run 557 (held-out 68%, Souham replaces Totila at 20; "noise floor keeps 19 of top 20" not re-checked). Unit 3,408 pass, ruff clean. Backup `..._20261204_post_refit17`. Low notes: Alexandria Antony interval low 16,236 under the soft 28,000 floor; Lake George France 1,542 just above ov-0765. **Next:** user commits; then release work (README status/limitations, handover §1/§7/§10 stale, CI, gold sets) or the 45,250-passage prose LLM pass.
+- **2026-12-04 release work (resume here). Refit 17 committed (57868b3, not pushed). §1, §6, §7 and §10 rewritten for corpus3 run 557; README stage table, stability line, project status, troop-figure and namesake limitations updated, override count 541 -> 550 (README had refit 15's count).** Stability line checked against evaluate run for 557: noise floor 19/20, variants 14..20 of 20 (observed_only lowest). CI: origin cf942d3 failed (ruff I001, fixed since; PostgreSQL suite failed, cause unknown without auth). Local ruff 0.15.20 vs CI pin 0.17.0; HEAD passes 0.17.0. Non-model suite on `general_war` at 57868b3: 3800 passed, 0 failed, 0 skipped (43 min, local Python 3.14; CI runs 3.11), mypy clean on 180 files, so the cf942d3 suite failure does not reproduce locally on HEAD. **Next:** §7.
+- **2026-12-04 evening. Refit 17 DONE, model 557 is the new draft, BMR PASS WITH DISCLOSURES; disclosures, README and report updated, UNCOMMITTED.** Runs: reconcile 514 (reports_honoured 1/20, Ajnadayn side 137, accepted), impute 515, joint 556, pooled 557 (40 rounds, rhat 1.0067, ESS 1113, 0 div, beta_force 0.732); classify no deferrals; warnings distributional_check and top_generals_cross_component 23/50 as before; report re-run after the disclosure edit (log `_d_`). lambda_lower[derived_partial] 0.568 -> 0.367 (contraction 0.197), bound_derived_partial 11, bound_stated 14, closed points 47; extract tally identical to refit 16. missing_data_log side-level duplicates 0 (13 literal groups, all per-mention commander rows). Band 557 vs 469: 50/50, median 0.0198, max 0.130 (Davout), rank move 3; vs 513: median 0.0133, max 0.087, rank move 4 (Bulow, ranks 45-49); BMR: noise, no overridden battle is theirs. Disclosures: Fourteen/eleven floors sentence, 47 closed-list points, Ruspina about 20,600, force 0.73 with no move above three places or 0.13 sd, Jerusalem 1948 and Alexandria 30 BC sentences. README to run 557 (held-out 68%, Souham replaces Totila at 20; "noise floor keeps 19 of top 20" not re-checked). Unit 3,408 pass, ruff clean. Backup `..._20261204_post_refit17`. Low notes: Alexandria Antony interval low 16,236 under the soft 28,000 floor; Lake George France 1,542 just above ov-0765. **Next:** user commits; then release work (README status/limitations, handover §1/§7/§10 stale, CI, gold sets) or the 45,250-passage prose LLM pass.
 - **2026-12-04 later. Overrides ov-0771..0775 added (lee approved 2026-12-04), refit 17 run.** Web-checked historiography (Sonnet, WebSearch/WebFetch, mostly Wikipedia and Parks Canada, no scholarly counts): Jerusalem 1948 Transjordan 3,500-5,000 (Egyptians at Ramat Rachel out of scope, 6,000 uncited), Alexandria 30 BC Antony floor 28,000 (6,000 Egyptians unsupported; Plutarch/Dio not read), Beausejour France 400-500 and Britain 2,270-2,670, Ligonier France 440-590; Lake George France already ov-0765. User chose ranges for the garrisons, which takes them out of the derived_partial pool. Backup `..._20261204_pre_refit17`. Scripts c3run.py, q.py, band.py copied to session scratchpad `272179183735/scratchpad/`. Leg a log `data/corpus3/logs/corpus3_refit17_a_20261204.log`.
 - **2026-12-04. Refit 16 RAN (from extract on ceda1ee); BMR PASS WITH DISCLOSURES; not yet published (disclosures + README not updated).** Worktrees armrepeat/floorov and their wip/* branches removed; dangling model_runs 4, 101, 163, 425 deleted (user approved, after backup). Unit suite 3,408 pass (full). Backups `..._20261203_pre_refit16`, `..._20261204_post_classify16`, `..._20261204_post_refit16`. Runner copied to session scratchpad `420991255210/scratchpad/c3run.py` (same as 2026-11-15 description); band script `band.py` there.
   - Logs `data/corpus3/logs/corpus3_refit16_{a,b,c,d}_2026120{3,4}.log`. Reconcile 470 halted on reports_honoured 1/20 (Ajnadayn Byzantine side 137 again; user accepted again 2026-12-04) and leg continued. Classify deferred 20 missingness requests (answered Sonnet, all mar, imported); re-run clean (all_commanders_classified 545 warning, same as refits 14/15). Impute 471, joint 512, pooled model 513 (40 rounds, rhat 1.0082, ESS 1111, 0 div), evaluate and report pass; distributional_check and top_generals_cross_component (23/50) warnings as in refit 15.
@@ -673,113 +674,100 @@ Approved design and user decisions: `docs/handover/07-next-sessions-plan.md`
 
 ## 1. Current state
 
-- **`main`** (74068f8, not pushed) holds every stage, Phase 1, and **Phase 2**:
-  `config/overrides.yaml` (54 cited entries the user approved), the loader
-  `pipeline/overrides.py`, the `overrides_applied` gate on extract, resolve and
-  classify, and migration `d0e1f2a3b4c5` (`battle_type_source = 'manual'`).
-  Each branch had code and DB review. Last verified on 2e31821 with the 54
-  entries in place: non-model suite **2384 passed + 2 stale tests fixed**
-  (`data/logs/main_nonmodel_suite_20261018a.log`; the two then passed in their
-  file, the full suite was not re-run after), ruff and mypy clean, one Alembic
-  head `d0e1f2a3b4c5`. 74068f8 adds only the unlabelled-entity fix (unit and
-  resolve integration tests passed). Model test files not run this session.
-- **Corpus** `general_war_corpus2` (236 battles, 420 sides), migrated to
-  `d0e1f2a3b4c5`. Refit 2026-10-18: extract (23/23 overrides; its 14,705
-  passage requests stay unanswered by the user's 2026-10-14 call, so its gates
-  are always skipped), resolve (25/25, every gate passes, warning
-  probable_duplicate_generals 6), reconcile run 84 (converged; same three
-  warnings), classify (6/6, every gate passes; 18 batch answers imported).
-  Impute run 85 failed ESS (302, tau_p ridge with the Soviet Union offset);
-  `mcmc_samples` doubled to 4000 (user decision) and run 86 passes every gate
-  (rhat 1.006, ESS 685). Model run 108 (rounds 87-106, rhat 1.003, ESS 2038),
-  evaluate 5/5 gates (held-out 0.751, Brier 0.176), report written (89
-  headline, 643 under-determined). Warnings: PPC category, FMI (Zhukov),
-  circularity gap 0.224, 41 of top 50 outside the largest component. Both
-  reviewers: no blocker, internal reading only (see §7).
-- Backups: `data/backups/general_war_corpus2_20261018_pre_phase2.dump` (before
-  this refit), `..._20261017_pre_phase1.dump`.
+- **`main`** at 57868b3 (refit 17), committed, **not pushed**: `origin/main`
+  is cf942d3 (refit 15). Holds every stage, 550 cited overrides in
+  `config/overrides.yaml` (ov-0001..0775 with gaps; 106 extract, 374 resolve, 70 classify), Alembic head
+  `f2a3b4c5d6e7`.
+- **Corpus** `general_war_corpus3`: 1,652 battles in scope. **Model run 557 is
+  the draft ranking** (refit 17, 2026-12-04): reconcile 514, impute 515
+  (40 rounds), joint 556, pooled 557 (rhat 1.0067, min ESS 1113, 0
+  divergences, beta_force 0.732), 1,523 battles credited, 511 headline
+  generals. Evaluate 5/5 (held-out 0.684, Brier 0.202; sensitivity variants
+  keep 14 to 20 of the top 20, noise floor 19). Report gates all pass. BMR and
+  historiography: PASS WITH DISCLOSURES; disclosures are in
+  `STATIC_DISCLOSURES` and the README. Logs `data/corpus3/logs/
+  corpus3_refit17_{a,b,c,d}_20261204.log`.
+- **Standing gate results on every recent refit:** reconcile
+  `reports_honoured` fails at 1 (Ajnadayn 634 Byzantine, accepted
+  2026-12-02); warnings `probable_duplicate_generals` 3,
+  `all_commanders_classified` 545, impute `distributional_check`,
+  `top_generals_cross_component` 23/50; extract gates skipped (prose pass
+  unanswered).
+- Backups: `data/backups/general_war_corpus3_20261204_post_refit17.dump`
+  (current), `..._pre_refit17.dump`. Kept on purpose: DB
+  `general_war_corpus3_variant` and `data/corpus3_variant` (censored and
+  impute-inclusive variants).
+- Runner scripts (`c3run.py`, `q.py`, `band.py`) live in the session
+  scratchpad; copy them forward each session.
 
-**Verify before trusting this file:**
+**Verify before trusting this file.** The integration suite rebuilds the
+schema of whatever `DATABASE_URL` names: point it at `general_war`, never a
+corpus DB.
 
 ```bash
 export DATABASE_URL="postgresql+psycopg://general_war:general_war@127.0.0.1:5432/general_war"
 ruff check pipeline/ tests/ scripts/ alembic/   # expect: All checks passed
-python -m mypy pipeline/                         # expect: Success, 156 source files
-python -m pytest tests/ -q -m "not live and not model"   # expect: 0 failed, 0 skipped (~2390)
-PYTHONIOENCODING=utf-8 alembic heads             # expect: one head, d0e1f2a3b4c5
+uvx ruff@0.17.0 check pipeline/ tests/ alembic/  # CI's pinned ruff; local may be older
+python -m mypy pipeline/                         # expect: Success, 180 source files
+python -m pytest tests/ -q -m "not live and not model"   # expect: 0 failed, 0 skipped (3800, ~43 min)
+PYTHONIOENCODING=utf-8 alembic heads             # expect: one head, f2a3b4c5d6e7
 python -m pytest tests/model/<file>.py -m model  # one file per command; ~30 min in total
 ```
 
 Without `DATABASE_URL` the integration tests skip rather than fail. **Any skip
 under that marker means the database half is untested.** Live tests are gated
-on `GENERAL_WAR_LIVE_CRAWL=1` / `GENERAL_WAR_LIVE_LLM=1`. The `asyncio_mode`
-warning is expected (pytest-asyncio declared, not installed, on purpose).
+on `GENERAL_WAR_LIVE_CRAWL=1` / `GENERAL_WAR_LIVE_LLM=1`.
 
 ## 6. What is missing
 
-- The extraction gold set (`tests/fixtures/gold/` for `/extraction-eval`).
+- The extraction gold set (`tests/fixtures/gold/` has `arsht`, `reconcile`,
+  `resolve` and `sole_commander`, no extract set for `/extraction-eval`).
+- A person's review of the existing gold sets (all agent-built).
 - Everything open in `docs/todo/` (index `TODO.md`).
 
 ## 7. Next steps, in order
 
-The Phase 2 refit is done and reviewed (handover-log §29 historiography,
-§30 Bayesian): no blocker, readable internally with caveats, **not
-publishable**. **The plan is `docs/handover/07-next-sessions-plan.md`; read
-it before starting.** Nothing in it has been started. In order:
-1. **A. Troop numbers** (next session; its prompt is in the plan): keep
-   labelled modern estimates in extract, read scope wording, then have the
-   model reviewer diagnose reconcile's ratio compression and impute's
-   weak-side rule before any change; Jena-Auerstedt is a user design call.
-2. **B. Phase 2b overrides**: the user reads the 34 drafts (handover-log §29
-   section 4; the plan has a review table with the calls to make); build in
-   only what is signed off, after a twin check. Fold into A's refit.
-3. **C. Report disclosures and a data-coverage figure set** (designed in the
-   plan; report stage only, can run beside A).
-4. **D.** The planned TODO fixes (polity map, era bin, resolver age window,
-   PPC pooling, end-to-end test, named check), listed in the plan and filed in
-   `docs/todo/`.
+Refit 17 is done and reviewed; the work now is release, not refits.
+1. **CI.** The last pushed commit (cf942d3) failed CI: ruff (one I001 in
+   `tests/unit/test_reporters_disclosures_refit15.py`, already fixed on
+   main) and the PostgreSQL suite (cause unknown: job logs need GitHub auth).
+   Locally on 57868b3 the suite is green (3800 passed, 0 skipped, 2026-12-04),
+   so the next step is the user pushing and checking the Actions run; if the
+   suite job still fails, suspect a Python 3.11 vs 3.14 or lock-file
+   difference and read the job log while signed in. `gh` is not installed; the public
+   API (`api.github.com/repos/Ninjagrape/census-belli/actions/runs`, and
+   `/check-runs/<job id>/annotations`) gives run and step status without auth.
+2. **Gold sets.** The user reviews the agent-built gold sets (or decides to
+   disclose them as unreviewed); build an extraction gold set if
+   `/extraction-eval` is to mean anything.
+3. **Release decision.** README and report say "draft". Dropping that word
+   is the user's call once 1 and 2 are settled; the open caveats are in the
+   README's Known limitations.
+4. **Optional, ask first:** the 45,250-passage prose LLM pass (extract's
+   gates are skipped until it is answered; large subscription spend).
 
-User decisions, 2026-10-18: keep the headline rule (`min_battles: 3`) and
-disclose that WAR is side performance shared by weight; impute
-`mcmc_samples` 4000; the 54 entries as drafted, with Borodino a French
-pyrrhic win, per-battle Scipio links instead of the merge, Waterloo,
-Austerlitz and Bautzen relabelled as coalitions, Kasserine attribution, and
-Anderson linked (plus the Torch link added after review). The README now
-carries the methodology and the provisional findings; keep it in step.
-Open questions and the Phase 1 and 2 records: `07-record.md`,
-`07-phase2-overrides-design.md`.
-
-User decisions, 2026-10-17: build the overrides design **as written**; a
-death-only or century-precision lifespan window stays generous and its
-namesake cases (Philippikos Bardanes at Ajnadayn) go in the overrides file,
-not a code change; **do not push** `main` until the refit is reviewed. This
-session's worktrees, `wip/*` branches and scratch databases are removed;
-older scratch databases from earlier sessions remain (`general_war_wt_{orch,
-crawl,extract,resolve,classify,reconcile,model,infra}`, `general_war_p1`,
-`_p23`, `_p4`, `_ci_repro`, `general_war_corpus`): ask before dropping.
+Low notes from refit 17, no action planned: Alexandria 30 BC Antony interval
+low 16,236 under the soft 28,000 floor; Lake George France 1,542 just above
+ov-0765.
 
 Say explicitly what was and was not verified against a database.
 
 ## 10. Honest status
 
-Built and verified against a real Postgres: every stage, through the CLI on the
-real corpus, extract to report (2026-10-18 on `main` 5a0d27a, with the 54
-Phase 2 overrides applied and every override gate passing), LLM batches
-answered offline and served from the cache. Recovery suites pass on synthetic
-data (not re-run this session).
+Built and verified against a real Postgres: every stage, through the CLI on
+corpus3 (1,652 battles), extract to report, refit 17 on 2026-12-04 with all
+550 overrides applied; LLM batches answered offline and served from the
+cache. Model run 557 passed the statistical and the domain review with
+disclosures, and is published in the README as a **draft**.
 
-Model run 108 is the first reviewed ranking. Both reviewers found no blocker
-but it is **internal only**: ranks 1-15 rest on their own data; ranks 16-89
-are mostly subordinates whose WAR is their leader's side performance; Khalid
-(#4) and Pyrrhus (#14) rest on inflated ancient troop figures that extract
-let survive; cross-era placement is assumed (41 of the top 50 outside the
-largest component); report.md lacks the required disclosures. The corpus data
-(troop figures, coverage) is the binding constraint; the headline rule stays by
-the user's call and is disclosed. The 2026-10-14 and run-79 numbers must not
-be cited.
+What the draft rests on: cross-era placement is assumed (23 of the top 50
+outside the largest component); only 24 of 3,049 credited sides have a total
+reconciled from two or more sources and 943 are imputed; WAR is shared side
+performance, so subordinates inherit their leader's results; whole centuries
+have no credited battle; the article prose was not read.
 
-Not proven: a publishable ranking from any corpus, any billed API call, CI on
-the current `main` (`origin` exists; never checked), gate thresholds beyond
+Not proven: a final ranking; any billed API call; CI on refits 16 and 17
+(never pushed) or green CI on refit 15 (failed); gate thresholds beyond
 fixtures and this corpus. The gold sets are agent-built and unreviewed.
 
 ## Map: open only what the task needs

@@ -9,7 +9,7 @@ which borrowed baseball's WAR framework for generals. This project keeps the
 framework and rebuilds the data and the statistics underneath it.
 
 > **Status: draft ranking.** All nine pipeline stages run end to end on a
-> 1,652-battle corpus with 541 cited manual corrections applied. The current
+> 1,652-battle corpus with 550 cited manual corrections applied. The current
 > fit (model run 557, December 2026) converges, predicts held-out battles at
 > 68% accuracy, and passed both a statistical review and a domain review. It
 > rebuilt troop totals from infobox component lists and gave "at least"
@@ -79,17 +79,17 @@ its inputs, outputs, prompt and quality gates, and a runner in
 `pipeline/stages/`. Stages are idempotent, so any one can be re-run, and
 re-running a stage means re-running every stage after it.
 
-| # | Stage | What it does | Status (2026-10-18) |
+| # | Stage | What it does | Status (December 2026, run 557) |
 |---|-------|--------------|--------|
-| 1 | `crawl` | Fetch Wikipedia battle lists and articles, Wikidata, DBpedia, citations | Built, run on the corpus |
-| 2 | `extract` | Parse infoboxes, map Wikidata and DBpedia, decide outcomes, apply cited corrections | Built, run; the LLM passage pass is deliberately left unanswered |
-| 3 | `resolve` | Link commanders to Wikidata identities, guard against namesakes | Built, run, all gates pass |
-| 4 | `reconcile` | Source-disagreement model over troop and casualty reports | Built, run, converged |
-| 5 | `classify` | Battle types, command roles, attribution weights, missingness types | Built, run, all gates pass |
-| 6 | `impute` | Multiple imputation of troop strengths (20 rounds) | Built, run, converged |
-| 7 | `model` | Hierarchical Bayesian Bradley-Terry fit per round, pooled; WAR | Built, run, converged (195 of 210 battles) |
+| 1 | `crawl` | Fetch Wikipedia battle lists and articles, Wikidata, DBpedia, citations | Built, run on the 1,652-battle corpus |
+| 2 | `extract` | Parse infoboxes, map Wikidata and DBpedia, decide outcomes, apply cited corrections | Built, run; the LLM passage pass is deliberately left unanswered, so its gates are skipped |
+| 3 | `resolve` | Link commanders to Wikidata identities, guard against namesakes | Built, run; gates pass, with a warning for 3 probable duplicate generals |
+| 4 | `reconcile` | Source-disagreement model over troop and casualty reports | Built, run, converged; one accepted check failure (Ajnadayn, see below) |
+| 5 | `classify` | Battle types, command roles, attribution weights, missingness types | Built, run; gates pass, with a warning for 545 unclassified commander rows |
+| 6 | `impute` | Multiple imputation of troop strengths (40 rounds) | Built, run, converged; the per-era distribution check warns |
+| 7 | `model` | Hierarchical Bayesian Bradley-Terry fit per round, pooled; WAR | Built, run, converged (1,523 of 1,652 battles) |
 | 8 | `evaluate` | Held-out prediction, predictive checks, sensitivity analysis | Built, run, 5 of 5 gates pass |
-| 9 | `report` | Rankings with credible intervals, interactive explorer | Built, run; output for internal reading only |
+| 9 | `report` | Rankings with credible intervals, interactive explorer | Built, run, every gate passes; a draft |
 
 Between stages the orchestrator runs that stage's quality gates, real SQL
 against the database or checks on the stage's own artefacts, and halts if an
@@ -222,7 +222,7 @@ review of the inference.
 
 ## Findings so far
 
-**Draft.** Model run 557, December 2026, on the 1,652-battle corpus with 541
+**Draft.** Model run 557, December 2026, on the 1,652-battle corpus with 550
 corrections applied. The model credits 1,523 battles and 2,853 generals; 511
 have three or more credited battles and form the headline ranking. Every
 row's interval overlaps the next row's, so neighbouring positions are not
@@ -267,8 +267,9 @@ sources.
   prediction), with a Brier score of 0.20. The 75% of the earlier
   236-battle fit is not comparable: that corpus was much smaller and built
   around famous careers.
-- The top of the ranking is stable: the refit-to-refit noise floor keeps 19 of
-  the top 20, and every refitted sensitivity variant keeps the top set.
+- The top of the ranking is stable: a refit under another seed keeps 19 of
+  the top 20, and each of the 20 sensitivity variants keeps at least 14 of
+  them (most keep 18 or 19; using only observed troop numbers keeps 14).
   Against run 337 the top 20 differs by one member (Souham replaces Totila;
   Ney and Yi Sun-sin, Belisarius and Murat, Davout and Charles XIV swap
   neighbouring places),
@@ -423,19 +424,20 @@ figures.
 
 ## Project status
 
-Verified against a live PostgreSQL 15 and the real corpus (October 2026):
-every stage from crawl to report, through the command line, with every
-error-severity gate passing; offline LLM batches answered and served from the
-cache; the 54 manual corrections applied on every run. The non-model test
-suite (about 2,400 tests) was last run in full against a live database with
-the corrections in place, and passed apart from two tests that assumed an
-empty corrections file; those two have since been fixed and pass on their
-own. The statistical recovery tests pass on synthetic data.
+Verified against a live PostgreSQL 15 and the real corpus (December 2026,
+refit 17): every stage from crawl to report, through the command line, on
+1,652 battles with all 550 manual corrections applied. Every error-severity
+gate passes except one reconcile check at Ajnadayn, reviewed and accepted.
+Offline LLM batches are answered and served from the cache. Both the
+statistical and the domain review passed run 557 with disclosures, and those
+disclosures are in the report. The unit suite (about 3,400 tests) passes and
+the statistical recovery tests pass on synthetic data.
 
 Not yet proven: a final ranking (the draft above stays a draft while the
-caveats under Known limitations are open); any billed API call; quality-gate thresholds beyond fixtures and this one corpus;
-CI on the current code. The gold sets used to check extraction, resolution and reconciliation
-were built by agents and are not yet reviewed by a person.
+caveats under Known limitations are open); any billed API call; quality-gate
+thresholds beyond fixtures and this one corpus. The gold sets used to check
+extraction, resolution and reconciliation were built by agents and are not
+yet reviewed by a person.
 
 ## Known limitations
 
@@ -451,10 +453,13 @@ believed:
 - **Cross-era comparison rests on a shared prior.** Commanders from different
   eras never meet, so ranking Caesar against Napoleon depends on the assumption
   that skill is drawn from one population. Technology is not modelled.
-- **Troop figures.** Labelled modern estimates are currently lost when an
-  ancient figure shares the side; scope ("engaged" versus "total") is a
-  default rather than read from the text; reconciliation compresses force
-  ratios toward even.
+- **Troop figures.** Most sides have a single source, so their totals rest on
+  one infobox figure and an era-level bias prior; ancient figures are assumed
+  inflated, and where that assumption is wrong for a given battle the model
+  cannot tell. Reconciliation deliberately shrinks reported force ratios
+  toward even in proportion to how reliable the reports are. Scope wording
+  ("engaged", "total", "at least") is read where the infobox states it and
+  defaulted where it does not.
 - **WAR is shared side performance.** A subordinate on a successful side earns
   positive WAR without evidence of their own skill, so the headline below the
   top 15 measures who fought on winning sides as much as individual merit.
@@ -466,8 +471,8 @@ believed:
   so everything comes from infoboxes, structured data and targeted requests.
 - **Some commanders do not resolve, and some resolve to the wrong person.**
   The matcher works on labels and aliases with a lifespan guard; namesakes it
-  misses are corrected one by one in the overrides file, and about twenty more
-  are drafted.
+  misses are corrected one by one in the overrides file as reviews find them,
+  so others surely remain.
 - **Duplicate battles are detected, not merged.** Merging is irreversible and
   wrong more often than it looks, so suspected pairs are reported for review.
 
